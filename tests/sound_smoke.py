@@ -1,6 +1,6 @@
 """CLI/D-Bus Sound parity on private buses/audio; never touches desktop audio.
 
-Usage: python test/sound_smoke.py [debug|release]
+Usage: python tests/sound_smoke.py [debug|release]
 Requires a compiled Rust service and the standalone release CLI.
 """
 import ast
@@ -13,9 +13,11 @@ import sys
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
-BUS = 'top.remya.Core1'
-API = 'top.remya.Core1'
+import _smoke
+
+ROOT = _smoke.ROOT
+BUS = _smoke.BUS
+API = _smoke.INTERFACE
 
 
 def run(*args, ok=True):
@@ -25,31 +27,19 @@ def run(*args, ok=True):
 
 
 def dbus(method, *args):
-    result = run('gdbus', 'call', '--session', '--dest', BUS,
-                 '--object-path', '/top/remya/Core1', '--method', f'{API}.{method}', *args)
-    return json.loads(ast.literal_eval(result)[0])
+    return _smoke.gdbus_call(method, *args, timeout=40)
 
 
 def check(profile, cli):
     runtime = Path(os.environ['XDG_RUNTIME_DIR'])
     with ExitStack() as processes:
         def start(*args, stdout=subprocess.DEVNULL):
-            child = subprocess.Popen(args, stdout=stdout, stderr=subprocess.DEVNULL)
-            def stop():
-                child.terminate()
-                try:
-                    child.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
-            processes.callback(stop)
-            return child
+            return processes.enter_context(
+                _smoke.managed_process(args, timeout=5, stdout=stdout, stderr=subprocess.DEVNULL)
+            )
 
         def wait(predicate):
-            deadline = time.monotonic() + 10
-            while not predicate():
-                assert time.monotonic() < deadline, 'Private test service did not become ready'
-                time.sleep(0.05)
+            _smoke.wait_until(predicate, 'Private test service did not become ready', timeout=10.0, interval=0.05)
 
         start('pipewire')
         wait(lambda: (runtime / 'pipewire-0').exists())
@@ -68,8 +58,7 @@ def check(profile, cli):
                 return False
         wait(ready)
         def command(*args, ok=True):
-            output = run(cli, *args, ok=ok)
-            return json.loads(output) if ok else output
+            return _smoke.cli_call(cli, *args, ok=ok, timeout=40)
         initial = command('get', 'sound')
         assert initial == dbus('Get', 'sound')
         assert initial['available'], initial
@@ -156,14 +145,10 @@ def main():
     cli = ROOT / 'target/release/remya'
     assert cli.exists(), 'Compile target/release/remya first'
     with tempfile.TemporaryDirectory(prefix='remya-sound-api-') as tmp:
-        root = Path(tmp)
-        env = os.environ.copy()
-        env.update(HOME=tmp, XDG_CONFIG_HOME=f'{tmp}/config', XDG_DATA_HOME=f'{tmp}/data',
-                   XDG_STATE_HOME=f'{tmp}/state', XDG_CACHE_HOME=f'{tmp}/cache',
-                   XDG_RUNTIME_DIR=tmp, PIPEWIRE_RUNTIME_DIR=tmp, PIPEWIRE_REMOTE='pipewire-0',
-                   PULSE_RUNTIME_PATH=f'{tmp}/pulse', PULSE_SERVER=f'unix:{tmp}/pulse/native',
-                   GSETTINGS_BACKEND='keyfile', HYPRLAND_INSTANCE_SIGNATURE='',
-                   DBUS_SYSTEM_BUS_ADDRESS=f'unix:path={tmp}/no-system-bus')
+        env = _smoke.isolated_env(
+            tmp, extra={'XDG_RUNTIME_DIR': tmp, 'PIPEWIRE_RUNTIME_DIR': tmp, 'PIPEWIRE_REMOTE': 'pipewire-0',
+                        'PULSE_RUNTIME_PATH': f'{tmp}/pulse', 'PULSE_SERVER': f'unix:{tmp}/pulse/native',
+                        'HYPRLAND_INSTANCE_SIGNATURE': '', 'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={tmp}/no-system-bus'})
         subprocess.run(['dbus-run-session', '--', sys.executable, __file__, '--inside', profile,
                         str(cli)], env=env, cwd=ROOT, check=True, timeout=90)
 

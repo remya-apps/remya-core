@@ -1,10 +1,8 @@
 """Airplane CLI/D-Bus parity on private buses; never changes real radios.
 
 Reuses the existing NetworkManager and BlueZ fixtures. Build the release bundle
-first, then run: python test/airplane_smoke.py
+first, then run: python tests/airplane_smoke.py
 """
-import ast
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -12,10 +10,11 @@ import sys
 import tempfile
 import time
 
+import _smoke
 import network_smoke as network
 import bluetooth_smoke as bluetooth
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = _smoke.ROOT
 B = '/org/bluez/hci1'
 
 
@@ -56,29 +55,16 @@ class Bluetooth(bluetooth.Stub):
 
 
 def call(method, *args, cli=False, ok=True):
-    command = [str(ROOT / 'target/release/remya'),
-               method.lower(), *args] if cli else [
-        'gdbus', 'call', '--session', '--dest', bluetooth.BUS,
-        '--object-path', '/top/remya/Core1', '--method', f'{bluetooth.API}.{method}', *args]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
-    assert (result.returncode == 0) == ok, (command, result.stdout, result.stderr)
-    if not ok:
-        return result.stderr
-    return json.loads(result.stdout if cli else ast.literal_eval(result.stdout)[0])
+    if cli:
+        return _smoke.cli_call(ROOT / 'target/release/remya', method.lower(), *args, ok=ok)
+    return _smoke.gdbus_call(method, *args, ok=ok)
 
 
 def session(root):
     assert os.environ['DBUS_SYSTEM_BUS_ADDRESS'].startswith(f'unix:path={root}/')
-    service = subprocess.Popen([str(ROOT / 'target/release/remyad'), '--debug-root', root],
-                               stdout=subprocess.DEVNULL)
-    try:
-        for _ in range(100):
-            probe = subprocess.run(['gdbus', 'call', '--session', '--dest', bluetooth.BUS,
-                                    '--object-path', '/top/remya/Core1', '--method', f'{bluetooth.API}.Get',
-                                    'about'], capture_output=True)
-            if probe.returncode == 0:
-                break
-            time.sleep(.1)
+    with _smoke.managed_process([str(ROOT / 'target/release/remyad'), '--debug-root', root],
+                                stdout=subprocess.DEVNULL) as service:
+        _smoke.wait_service_ready(process=service)
         for cli in (False, True):
             state = call('Get', 'airplane', cli=cli)
             assert state['api_version'] == 1 and not state['enabled'], state
@@ -107,9 +93,6 @@ def session(root):
         assert 'Unavailable' in call('Set', 'airplane.enabled', 'false', ok=False)
         assert 'Unavailable' in call('Get', 'airplane', ok=False)
         call('Quit')
-    finally:
-        service.terminate()
-        service.wait(timeout=10)
     assert not list(Path(root).rglob('*airplane*'))
 
 
@@ -126,9 +109,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix='remya-radios-') as root:
         (Path(root) / 'config').mkdir()
         address = f'unix:path={root}/system-bus'
-        environment = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=address, HOME=root,
-                           XDG_CONFIG_HOME=f'{root}/c', XDG_DATA_HOME=f'{root}/d',
-                           XDG_CACHE_HOME=f'{root}/k', GSETTINGS_BACKEND='keyfile', GIO_USE_VFS='local')
+        environment = _smoke.isolated_env(
+            root, extra={'DBUS_SYSTEM_BUS_ADDRESS': address, 'XDG_CONFIG_HOME': f'{root}/c',
+                         'XDG_DATA_HOME': f'{root}/d', 'XDG_CACHE_HOME': f'{root}/k'})
         processes = [subprocess.Popen(['dbus-daemon', '--session', '--nofork', f'--address={address}'])]
         try:
             time.sleep(.2)

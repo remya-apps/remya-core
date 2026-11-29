@@ -1,6 +1,6 @@
 """Bluetooth integration on private session/system buses; never touches hardware.
 
-Usage: python test/bluetooth_smoke.py [debug|release] [--timers]
+Usage: python tests/bluetooth_smoke.py [debug|release] [--timers]
 --timers additionally waits for the real 60-second scan and 120-second pair limits.
 """
 import ast
@@ -16,17 +16,19 @@ import gi
 gi.require_version('Gio', '2.0')
 from gi.repository import Gio, GLib
 
-ROOT = Path(__file__).resolve().parents[1]
+import _smoke
+
+ROOT = _smoke.ROOT
 BLUEZ = 'org.bluez'
 ADAPTER = f'{BLUEZ}.Adapter1'
 DEVICE = f'{BLUEZ}.Device1'
 AGENT = f'{BLUEZ}.Agent1'
 A = '/org/bluez/hci0'
 D = f'{A}/dev_AA_BB_CC_DD_EE_FF'
-BUS = 'top.remya.Core1'
+BUS = _smoke.BUS
 USE_CLI = False
 CLI = None
-API = 'top.remya.Core1'
+API = _smoke.INTERFACE
 XML = f'''<node>
 <interface name="org.freedesktop.DBus.ObjectManager"><method name="GetManagedObjects"><arg type="a{{oa{{sa{{sv}}}}}}" direction="out"/></method></interface>
 <interface name="org.bluez.AgentManager1"><method name="RegisterAgent"><arg type="o"/><arg type="s"/></method></interface>
@@ -229,10 +231,9 @@ class Stub:
 
 
 def call(method, *args, ok=True):
-    command = [str(CLI), method.lower(), *args] if USE_CLI else ['gdbus', 'call', '--session', '--dest', BUS, '--object-path', '/top/remya/Core1', '--method', f'{API}.{method}', *args]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=15)
-    assert (result.returncode == 0) == ok, (method, args, result.stdout, result.stderr)
-    return json.loads(result.stdout if USE_CLI else ast.literal_eval(result.stdout)[0]) if ok else result.stderr
+    if USE_CLI:
+        return _smoke.cli_call(CLI, method.lower(), *args, ok=ok, timeout=15)
+    return _smoke.gdbus_call(method, *args, ok=ok, timeout=15)
 
 
 def control(method, *args):
@@ -266,7 +267,7 @@ def pair(method, **response):
     state = wait(lambda s: s['prompt'] and s['prompt']['kind'] == method)
     assert call('Get', 'about')['api_version'] == 1  # Pair must not hold the service lock.
     if method.startswith('Display'):
-        assert state['prompt']['code'] == ('001234' if method == 'DisplayPinCode' else '001234')
+        assert state['prompt']['code'] == '001234'
         control('CompleteDisplay')
     else:
         request_id = state['prompt']['id']
@@ -372,18 +373,11 @@ def checks(timers):
 
 def session(binary, root, timers):
     global USE_CLI, CLI
-    profile = Path(binary).parent.name
     CLI = ROOT / 'target/release/remya'
-    assert CLI.is_file(), 'Build the Flutter bundle before testing CLI parity'
+    assert CLI.is_file(), 'Build the remya CLI binary before testing CLI parity'
     assert os.environ['DBUS_SYSTEM_BUS_ADDRESS'].startswith('unix:path=' + root)
-    service = subprocess.Popen([binary, '--debug-root', root], stdout=subprocess.DEVNULL)
-    try:
-        for _ in range(100):
-            result = subprocess.run(['gdbus', 'call', '--session', '--dest', BUS, '--object-path', '/top/remya/Core1',
-                                     '--method', f'{API}.Get', 'about'], capture_output=True)
-            if result.returncode == 0:
-                break
-            time.sleep(.1)
+    with _smoke.managed_process([binary, '--debug-root', root], stdout=subprocess.DEVNULL) as service:
+        _smoke.wait_service_ready(process=service)
         checks(timers)
         control('Reset')
         USE_CLI = True
@@ -404,9 +398,6 @@ def session(binary, root, timers):
         change('forget', device=D)
         assert settled()['devices'] == []
         call('Quit')
-    finally:
-        service.terminate()
-        service.wait(timeout=10)
     assert not (Path(root) / 'config/bluetooth.toml').exists()
 
 
@@ -422,9 +413,9 @@ def main():
         (Path(root) / 'config').mkdir()
         address = f'unix:path={root}/system-bus'
         daemon = subprocess.Popen(['dbus-daemon', '--session', '--nofork', f'--address={address}'])
-        environment = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=address, HOME=root,
-                           XDG_CONFIG_HOME=f'{root}/c', XDG_DATA_HOME=f'{root}/d',
-                           XDG_CACHE_HOME=f'{root}/k', GSETTINGS_BACKEND='keyfile', GIO_USE_VFS='local')
+        environment = _smoke.isolated_env(
+            root, extra={'DBUS_SYSTEM_BUS_ADDRESS': address, 'XDG_CONFIG_HOME': f'{root}/c',
+                         'XDG_DATA_HOME': f'{root}/d', 'XDG_CACHE_HOME': f'{root}/k'})
         time.sleep(.2)
         stub = subprocess.Popen([sys.executable, __file__, '--stub'], env=environment)
         time.sleep(.4)

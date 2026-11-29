@@ -68,4 +68,24 @@ void main() {
     // Keeps the released value until the saved value reads back.
     expect(tester.widget<Slider>(find.byType(Slider)).value, writes.single);
   });
+
+  testWidgets('number field clamps typed values and batches steps', (
+    tester,
+  ) async {
+    final writes = <int>[];
+    await tester.pumpWidget(
+      _app(
+        SettingsNumberField(value: 5, min: 1, max: 25, onChanged: writes.add),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '200');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(writes, [25]);
+    await tester.tap(find.byTooltip('Decrease'));
+    await tester.tap(find.byTooltip('Decrease'));
+    await tester.pump(const Duration(milliseconds: 700));
+    // Steps continue from the written value until it reads back.
+    expect(writes, [25, 23]);
+  });
 }

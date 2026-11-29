@@ -6,79 +6,38 @@ cursor options, cursor and icon themes, and text size.
 Uses a nested compositor, a private session bus and isolated XDG roots, so the
 user's Hyprland configuration is never touched.
 
-    python test/desktop_smoke.py [path/to/remyad]
+    python tests/desktop_smoke.py [path/to/remyad]
 """
+from contextlib import ExitStack
 import json
-import os
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+import _smoke
+
+ROOT = _smoke.ROOT
 SERVICE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "target/debug/remyad"
-DEST = ("--session", "--dest", "top.remya.Core1", "--object-path", "/top/remya/Core1")
-METHOD = "top.remya.Core1."
 MAIN = 'hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true } })\n' \
     'hl.bind("SUPER + Q", hl.dsp.window.close(), { description = "Window: Close" })\n' \
     'hl.bind("SUPER + J", hl.dsp.exec_cmd("true"))\n'
 
 
-def run(*args, env=None, check=True):
-    return subprocess.run(args, env=env, check=check, capture_output=True, text=True, timeout=30)
-
-
 def main():
-    home = Path(tempfile.mkdtemp(prefix="remya-desktop-smoke-"))
-    config = home / "config"
-    hypr = config / "hypr"
-    hypr.mkdir(parents=True)
-    (hypr / "hyprland.lua").write_text(MAIN)
-    before = {i["instance"] for i in json.loads(run("hyprctl", "-j", "instances").stdout)}
     # Hyprland syncs its cursor theme into GSettings, so it gets the isolated keyfile too.
-    isolated = {**{k: v for k, v in os.environ.items() if k != "HYPRLAND_CONFIG"},
-                "XDG_CONFIG_HOME": str(config), "XDG_DATA_HOME": str(home / "data"),
-                "HOME": str(home), "GSETTINGS_BACKEND": "keyfile"}
-    compositor = subprocess.Popen(
-        ["Hyprland", "--config", str(hypr / "hyprland.lua")],
-        cwd=hypr, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=isolated,
-    )
-    bus = service = None
-    try:
-        instance = None
-        for _ in range(100):
-            time.sleep(0.1)
-            if new := {i["instance"] for i in json.loads(run("hyprctl", "-j", "instances").stdout)} - before:
-                instance = new.pop()
-                break
-        assert instance, "nested Hyprland did not start"
-        time.sleep(1)
-
-        def hyprctl(*args):
-            return run("hyprctl", "-i", instance, *args).stdout
-
-        def binds():
-            return {(b["modmask"], b["key"].lower()) for b in json.loads(hyprctl("-j", "binds"))}
-
-        bus = subprocess.Popen(["dbus-daemon", "--session", "--print-address", "--nofork"], stdout=subprocess.PIPE, text=True)
-        env = {**isolated, "DBUS_SESSION_BUS_ADDRESS": bus.stdout.readline().strip(),
-               "HYPRLAND_INSTANCE_SIGNATURE": instance}
-        service = subprocess.Popen([str(SERVICE)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    with ExitStack() as stack:
+        home, config, hypr, _, env, hyprctl = stack.enter_context(
+            _smoke.nested_hyprland("remya-desktop-smoke-", MAIN)
+        )
+        service = stack.enter_context(
+            _smoke.managed_process([str(SERVICE)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        )
 
         def call(method, *args, ok=True):
-            result = run("gdbus", "call", *DEST, "--method", METHOD + method, *args, env=env, check=False)
-            if result.returncode:
-                assert not ok, f"{method} {args}: {result.stderr}"
-                return result.stderr
-            assert ok, f"{method} {args} should have failed"
-            return json.loads(result.stdout.strip()[2:-3].encode().decode("unicode_escape"))
+            return _smoke.gdbus_call(method, *args, ok=ok, env=env)
 
-        for _ in range(100):
-            time.sleep(0.1)
-            if run("gdbus", "call", *DEST, "--method", METHOD + "Get", "about", env=env, check=False).returncode == 0:
-                break
+        _smoke.wait_service_ready(env=env, process=service)
 
         owned = hypr / "remya-settings/desktop.lua"
         state = call("Get", "desktop")
@@ -95,12 +54,11 @@ def main():
         call("Set", "background.fallback-color", "'\"#1E2030\"'")
         call("Set", "power.wake-key", "false")
         call("Set", "mouse.pointer-speed", "0.3")
-        main = (hypr / "hyprland.lua").read_text()
-        assert 'require("remya-settings.desktop")' in main and 'require("remya-settings.input")' in main
+        main_text = (hypr / "hyprland.lua").read_text()
+        assert 'require("remya-settings.desktop")' in main_text and 'require("remya-settings.input")' in main_text
         assert 'background_color = "rgba(1e2030ff)"' in owned.read_text()
         hyprctl("reload")
-        time.sleep(1)
-        assert option("decoration:blur:passes", "int") == 4
+        _smoke.wait_until(lambda: option("decoration:blur:passes", "int") == 4, "blur passes after reload", timeout=5)
         assert option("misc:key_press_enables_dpms", "bool") is False
         state = call("Get", "desktop")
         assert state["system"]["background.fallback-color"] == "#1e2030", state["system"]
@@ -127,8 +85,7 @@ def main():
         call("Set", "cursor.warp-on-change-workspace", "2")
         assert "gaps_out = { top = 10, right = 20, bottom = 30, left = 40 }" in owned.read_text()
         hyprctl("reload")
-        time.sleep(1)
-        assert option("general:layout", "str") == "master"
+        _smoke.wait_until(lambda: option("general:layout", "str") == "master", "layout after reload", timeout=5)
         assert option("cursor:inactive_timeout", "float") == 3.5
         state = call("Get", "desktop")
         assert state["system"]["multitasking.gaps-out"] == [10, 20, 30, 40], state["system"]
@@ -152,8 +109,7 @@ def main():
         assert 'col = { active_border = "rgba(0db7d455)" }' in text and "offset = { 2, 6 }" in text, text
         assert 'font_family = "Monospace"' in text and f'bell_sound = "{bell}"' in text, text
         hyprctl("reload")
-        time.sleep(1)
-        assert option("decoration:rounding", "int") == 12
+        _smoke.wait_until(lambda: option("decoration:rounding", "int") == 12, "rounding after reload", timeout=5)
         assert option("dwindle:force_split", "int") == 2
         assert option("misc:font_family", "str") == "Monospace"
         assert option("misc:bell_sound", "str") == str(bell)
@@ -190,8 +146,7 @@ def main():
                                ("window-appearance.group-active-border", "'\"#11223344\"'")]:
             call("Set", setting, value)
         hyprctl("reload")
-        time.sleep(1)
-        assert option("group:groupbar:height", "int") == 20
+        _smoke.wait_until(lambda: option("group:groupbar:height", "int") == 20, "groupbar height after reload", timeout=5)
         assert option("render:direct_scanout", "int") == 2 and option("general:allow_tearing", "bool") is True
         assert option("misc:exit_window_retains_fullscreen", "int") == 3
         assert option("master:orientation", "str") == "center" and option("master:new_status", "str") == "master"
@@ -215,13 +170,16 @@ def main():
         with (hypr / "hyprland.lua").open("a") as main_file:
             main_file.write('hl.workspace_rule({ workspace = "7", persistent = true })\n')
         hyprctl("reload")
-        time.sleep(1)
-        main = (hypr / "hyprland.lua").read_text()
+        _smoke.wait_until(
+            lambda: {"workspace": "7", "monitor": "", "default": False, "persistent": True,
+                     "default_name": "", "settings": False} in call("Get", "desktop")["live_rules"],
+            "workspace rule 7 after reload",
+            timeout=5,
+        )
+        main_text = (hypr / "hyprland.lua").read_text()
         state = call("Get", "desktop")
         display = state["monitors"][0]["name"]
         assert state["monitors"][0]["width"] > 0 and not state["conflict"], state
-        assert {"workspace": "7", "monitor": "", "default": False, "persistent": True,
-                "default_name": "", "settings": False} in state["live_rules"], state["live_rules"]
         call("Set", "workspaces.close-special-on-empty", "false")
         call("Set", "workspaces.initial-workspace-tracking", "2")
         rule = json.dumps({"workspace": "3", "monitor": display, "persistent": True, "default_name": "Mail"})
@@ -234,8 +192,7 @@ def main():
         call("Set", "workspaces.rule-set", f"'{edited}'")
         assert "defaultName" not in rules().get("3", {}) and rules()["name:mail"]["persistent"] is True, rules()
         hyprctl("reload")
-        time.sleep(1)
-        assert option("misc:close_special_on_empty", "bool") is False
+        _smoke.wait_until(lambda: option("misc:close_special_on_empty", "bool") is False, "misc options after reload", timeout=5)
         assert option("misc:initial_workspace_tracking", "int") == 2
         state = call("Get", "desktop")
         assert not state["conflict"] and state["rules"] == [{"workspace": "name:mail", "persistent": True}], state
@@ -245,7 +202,7 @@ def main():
         call("Set", "workspaces.rule-remove", "'{\"workspace\": \"name:mail\"}'")
         assert "name:mail" not in rules() and rules()["7"]["persistent"] is True, rules()
         assert "workspace_rule" not in owned.read_text()
-        assert (hypr / "hyprland.lua").read_text() == main, "Settings changed the user's own rule"
+        assert (hypr / "hyprland.lua").read_text() == main_text, "Settings changed the user's own rule"
 
         # Window rules and session variables: Hyprland checks each rule, a new window
         # follows it after the reload, and apps the compositor starts see the variable.
@@ -262,12 +219,14 @@ def main():
         seen = home / "env.txt"
         hyprctl("eval", f'hl.dispatch(hl.dsp.exec_cmd("sh -c \'printf %s \\"$REMYA_SMOKE\\" > {seen}\'"))')
         hyprctl("eval", 'hl.dispatch(hl.dsp.exec_cmd("kitty --class remya.smoke -o confirm_os_window_close=0 sleep 30"))')
-        window = None
-        for _ in range(100):
-            time.sleep(0.1)
-            window = next((c for c in json.loads(hyprctl("-j", "clients")) if c["class"] == "remya.smoke"), None)
-            if window and seen.exists():
-                break
+        window = _smoke.wait_until(
+            lambda: (
+                next((c for c in json.loads(hyprctl("-j", "clients")) if c["class"] == "remya.smoke"), None)
+                if seen.exists() else None
+            ),
+            "floating smoke window and env file",
+            timeout=10,
+        )
         assert seen.read_text() == "a b;c", seen.read_text() if seen.exists() else "no file"
         monitor = json.loads(hyprctl("-j", "monitors"))[0]
         assert window and window["floating"], window
@@ -303,8 +262,8 @@ def main():
         keyfile = (config / "glib-2.0/settings/keyfile").read_text()
         assert f"cursor-theme='{cursors[0]}'" in keyfile and "cursor-size=32" in keyfile, keyfile
         assert f"gtk-cursor-theme-name={cursors[0]}" in (config / "gtk-3.0/settings.ini").read_text()
-        main = (hypr / "hyprland.lua").read_text()
-        assert f'hl.env("XCURSOR_THEME", "{cursors[0]}")' in main and 'hl.env("HYPRCURSOR_SIZE", "32")' in main
+        main_text = (hypr / "hyprland.lua").read_text()
+        assert f'hl.env("XCURSOR_THEME", "{cursors[0]}")' in main_text and 'hl.env("HYPRCURSOR_SIZE", "32")' in main_text
         assert f"Inherits={cursors[0]}" in (home / "data/icons/default/index.theme").read_text()
         if kde:
             globals_ = (config / "kdeglobals").read_text()
@@ -314,7 +273,7 @@ def main():
         assert preview["images"] and preview["sizes"], preview
         assert "InvalidArgument" in call("Set", "cursor.theme", "'\"../etc\"'", ok=False)
         # A change made outside Settings is a conflict until adopted.
-        run("gsettings", "set", "org.gnome.desktop.interface", "cursor-size", "48", env=env)
+        _smoke.run("gsettings", "set", "org.gnome.desktop.interface", "cursor-size", "48", env=env)
         assert call("Get", "themes")["conflicts"] == ["cursor.size"]
         call("Resolve", "themes", "system")
         assert call("Get", "cursor.size")["value"] == 48
@@ -336,14 +295,14 @@ def main():
         assert "text-scaling-factor" not in keyfile.read_text()
         call("Set", "text-size.scale", "1.25")
         assert "text-scaling-factor=1.25" in keyfile.read_text()
-        assert run("gsettings", "get", "org.gnome.desktop.interface", "text-scaling-factor", env=env).stdout.strip() == "1.25"
+        assert _smoke.run("gsettings", "get", "org.gnome.desktop.interface", "text-scaling-factor", env=env).stdout.strip() == "1.25"
         assert "InvalidArgument" in call("Set", "text-size.scale", "3.5", ok=False)
-        run("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", "2.0", env=env)
+        _smoke.run("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", "2.0", env=env)
         assert call("Get", "text-size")["conflicts"] == ["text-size.scale"]
         assert "conflict" in call("Set", "text-size.scale", "1.5", ok=False)
         call("Resolve", "text-size", "settings")
         assert call("Get", "text-size.scale")["value"] == 1.25
-        run("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", "1.5", env=env)
+        _smoke.run("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", "1.5", env=env)
         call("Resolve", "text-size", "system")
         assert "text_scaling_factor = 1.5" in (config / "remya/system/text-size.toml").read_text()
 
@@ -352,14 +311,6 @@ def main():
         assert call("Get", "desktop")["write_blocked"]
         call("Set", "power.wake-pointer", "false", ok=False)
         print("desktop smoke test passed")
-    finally:
-        for process in (service, bus):
-            if process:
-                process.terminate()
-                process.wait(timeout=10)
-        compositor.terminate()
-        compositor.wait(timeout=10)
-        shutil.rmtree(home, ignore_errors=True)
 
 
 if __name__ == "__main__":

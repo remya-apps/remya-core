@@ -1,35 +1,30 @@
-"""Run on a private session bus with isolated XDG roots and copied hypridle.conf.
+"""Run on a private session bus with isolated XDG roots and synthetic hypridle.conf.
 
-Usage: dbus-run-session -- python test/power_interface_smoke.py
+Usage: dbus-run-session -- python tests/power_interface_smoke.py
 Uses the Core release binaries; reads real hardware but never writes host settings.
 """
-import ast
 from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+import _smoke
+
+ROOT = _smoke.ROOT
 BINARIES = ROOT / 'target/release'
-BUS = 'top.remya.Core1'
+BUS = _smoke.BUS
+
 
 def call(method, *args):
-    text = subprocess.check_output(['gdbus', 'call', '--session', '--dest', BUS,
-        '--object-path', '/top/remya/Core1', '--method',
-        f'top.remya.Core1.{method}', *args], text=True, stderr=subprocess.PIPE)
-    return json.loads(ast.literal_eval(text)[0])
+    return _smoke.gdbus_call(method, *args)
+
 
 def wait_for(predicate):
-    for _ in range(100):
-        if predicate():
-            return
-        time.sleep(.05)
-    raise AssertionError('Timed out waiting for hypridle')
+    _smoke.wait_until(predicate, 'hypridle', timeout=5.0, interval=0.05)
 
 
 @contextmanager
@@ -93,27 +88,18 @@ def keep_awake_checks(root, env, cli):
 
 with tempfile.TemporaryDirectory(prefix='remya-power-api-') as directory:
     root = Path(directory)
-    original = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'hypr/hypridle.conf'
     config = root / 'config'
     (config / 'hypr').mkdir(parents=True)
-    shutil.copyfile(original, config / 'hypr/hypridle.conf')
+    (config / 'hypr/hypridle.conf').write_text(
+        'general {\n    inhibit_sleep = 0\n    ignore_systemd_inhibit = true\n}\n'
+        'listener {\n    timeout = 300\n    on-timeout = true\n}\n'
+    )
     env = os.environ | {'XDG_CONFIG_HOME': str(config), 'XDG_STATE_HOME': str(root / 'state'),
         'XDG_DATA_HOME': str(root / 'data'), 'XDG_CACHE_HOME': str(root / 'cache')}
-    log = open(root / 'service.log', 'w+')
-    service = subprocess.Popen([str(BINARIES / 'remyad')], env=env, stdout=log, stderr=log)
-    try:
-        for _ in range(100):
-            try:
-                owner = subprocess.check_output(['gdbus','call','--session','--dest','org.freedesktop.DBus','--object-path','/org/freedesktop/DBus','--method','org.freedesktop.DBus.NameHasOwner',BUS],text=True)
-                if 'true' not in owner:
-                    time.sleep(.1)
-                    continue
-                state = call('Get', 'power')
-                break
-            except subprocess.CalledProcessError:
-                time.sleep(.1)
-        else:
-            raise AssertionError('service not ready')
+    with open(root / 'service.log', 'w+') as log, \
+         _smoke.managed_process([str(BINARIES / 'remyad')], env=env, stdout=log, stderr=log, timeout=15) as service:
+        _smoke.wait_service_ready(method='Get', arg='power', env=env, process=service)
+        state = call('Get', 'power')
         assert state['available'] and state['error'] is None, state
         cli = subprocess.check_output([str(BINARIES / 'remya'), 'get', 'power'], env=env, text=True)
         assert json.loads(cli)['system']['profile'] == state['system']['profile']
@@ -146,8 +132,3 @@ with tempfile.TemporaryDirectory(prefix='remya-power-api-') as directory:
         with sqlite3.connect(root / 'state/remya/core/power.sqlite3') as db:
             assert db.execute("SELECT value FROM observations WHERE kind='session' ORDER BY id DESC LIMIT 1").fetchone()[0] == '"stop"'
         print('Power CLI/D-Bus readback, validation, persistence, SQLite query and clean stop passed')
-    finally:
-        if service.poll() is None:
-            service.terminate()
-            service.wait(timeout=15)
-        log.close()

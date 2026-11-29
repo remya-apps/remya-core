@@ -3,41 +3,31 @@
 Requires the Core release binaries and a running graphical session. System appearance
 writes stay inside a temporary HOME/config root and the keyfile GSettings backend.
 """
-import ast
 import configparser
 import json
-import io
 import os
 from pathlib import Path
 import re
 import select
-import signal
 import subprocess
 import sys
 import tempfile
 import time
 
-from PIL import Image
+import _smoke
 
-ROOT = Path(__file__).resolve().parents[1]
-BUS = 'top.remya.Core1'
-INTERFACE = 'top.remya.Core1'
-OBJECT = '/top/remya/Core1'
+ROOT = _smoke.ROOT
+BUS = _smoke.BUS
+INTERFACE = _smoke.INTERFACE
+OBJECT = _smoke.OBJECT
 
 
 def cli(*args, ok=True):
-    executable = ROOT / 'target/release/remya'
-    result = subprocess.run([str(executable), *args], capture_output=True, text=True, timeout=40)
-    assert (result.returncode == 0) == ok, (args, result.stdout, result.stderr)
-    return json.loads(result.stdout) if ok else result.stderr
+    return _smoke.cli_call(ROOT / 'target/release/remya', *args, ok=ok, timeout=40)
 
 
 def dbus(method, *args):
-    result = subprocess.check_output([
-        'gdbus', 'call', '--session', '--dest', BUS, '--object-path', OBJECT,
-        '--method', f'{INTERFACE}.{method}', *args,
-    ], text=True, timeout=40)
-    return json.loads(ast.literal_eval(result)[0])
+    return _smoke.gdbus_call(method, *args, timeout=40)
 
 
 def service_pid():
@@ -79,7 +69,10 @@ def default_apps_fixtures(environment):
 
 def appimage_fixture(home):
     """A real release with damaged blocks, so the update must fetch a zsync delta."""
-    source = Path.home() / 'AppImages/GridCraft.AppImage'
+    override = os.environ.get('REMYA_APPIMAGE_FIXTURE')
+    source = Path(override) if override else Path.home() / 'AppImages/GridCraft.AppImage'
+    if not source.is_file():
+        return None
     target = home / 'Downloads %/Grid Craft.AppImage'
     target.parent.mkdir()
     data = bytearray(source.read_bytes())
@@ -307,19 +300,6 @@ def installed_apps_checks():
     print('PASS: native package readback and authorization rejection, real isolated user Flatpak uninstall, stale-version rejection, retained data, CLI/D-Bus parity',flush=True)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 FAKE_CODEXBAR = r'''#!/usr/bin/env python3
 import json, sys
 args = sys.argv[1:]
@@ -406,14 +386,7 @@ def app_preferences_checks():
 def app_preferences_session():
     service = subprocess.Popen([str(ROOT / 'target/release/remyad')])
     try:
-        deadline = time.monotonic() + 15
-        while True:
-            try:
-                dbus('List', '0')
-                break
-            except subprocess.CalledProcessError:
-                assert service.poll() is None and time.monotonic() < deadline
-                time.sleep(0.1)
+        _smoke.wait_service_ready(method='List', arg='0', timeout=15, process=service)
         app_preferences_checks()
     finally:
         service.terminate()
@@ -459,15 +432,7 @@ def theme_checks():
 def theme_session():
     service = subprocess.Popen([str(ROOT / 'target/release/remyad')])
     try:
-        for _ in range(50):
-            if subprocess.run(
-                ['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
-                 '--object-path', '/org/freedesktop/DBus', '--method',
-                 'org.freedesktop.DBus.NameHasOwner', 'top.remya.Core1'],
-                capture_output=True, text=True, check=True,
-            ).stdout == '(true,)\n':
-                break
-            time.sleep(0.1)
+        _smoke.wait_service_ready(timeout=10, process=service)
         theme_checks()
         print('PASS: CLI/D-Bus shared theme contrast, desktop isolation, and explicit system application')
     finally:
@@ -539,8 +504,8 @@ def session_checks():
     pid = None
     watcher = None
     service = subprocess.Popen([str(ROOT / 'target/release/remyad')])
-    time.sleep(0.5)
     try:
+        _smoke.wait_service_ready(timeout=15, process=service)
         initial = cli('get', 'theme')
         google_account_checks()
         app_preferences_checks()
@@ -563,9 +528,12 @@ def session_checks():
         startup_checks()
         night_light_checks()
         installed_apps_checks()
-        appimages_checks()
+        if (Path(os.environ['HOME']) / 'Downloads %/Grid Craft.AppImage').exists():
+            appimages_checks()
+        else:
+            print('SKIP: AppImage checks (set REMYA_APPIMAGE_FIXTURE or provide ~/AppImages/GridCraft.AppImage)', flush=True)
         storage_checks()
-        # Read-only here: test/network_smoke.py exercises writes on a private stub.
+        # Read-only here: tests/network_smoke.py exercises writes on a private stub.
         assert set(cli('get', 'network')) == set(dbus('Get', 'network'))
         assert cli('get', 'wifi.enabled')['availability'] == 'available'
         assert 'InvalidArgument' in cli('set', 'known-networks.mac', 'stable', ok=False)
@@ -692,27 +660,29 @@ def session_checks():
         config = Path(os.environ['XDG_CONFIG_HOME']) / 'remya/shared/theme.toml'
         valid = config.read_text()
         config.write_text('invalid TOML [')
-        time.sleep(1)
-        assert 'OperationFailed' in cli('get', 'theme', ok=False)
+        _smoke.wait_until(
+            lambda: 'OperationFailed' in cli('get', 'theme', ok=False),
+            'invalid theme.toml detection',
+            timeout=5,
+        )
         assert config.read_text() == 'invalid TOML ['
         config.write_text(valid)
-        time.sleep(1)
-        assert cli('get', 'theme')['theme']['style_variant'] == 'neutral'
+        _smoke.wait_until(
+            lambda: cli('get', 'theme')['theme']['style_variant'] == 'neutral',
+            'restored theme.toml reload',
+            timeout=5,
+        )
         # The GUI is an independent optional install, outside this Core test.
         assert cli('quit') == {'quitting': True}
+        service.wait(timeout=10)
         print('PASS: standalone CLI/D-Bus parity, activation without UI, actual isolated Rust writes/readback, signals, validation/recovery, navigation, and quit')
     finally:
         if watcher is not None:
             watcher.terminate()
             watcher.wait(timeout=5)
-        if pid is not None:
-            time.sleep(0.3)
-            process = Path(f'/proc/{pid}/exe')
-            try:
-                if process.resolve().is_relative_to(Path(os.environ['XDG_DATA_HOME'])):
-                    os.kill(pid, signal.SIGTERM)
-            except (OSError, RuntimeError):
-                pass
+        if service.poll() is None:
+            service.terminate()
+            service.wait(timeout=10)
 
 
 def startup_fixtures(environment):

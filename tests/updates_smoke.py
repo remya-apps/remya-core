@@ -1,5 +1,4 @@
 """System updates and active hours CLI/D-Bus parity on a private session bus; never upgrades."""
-import ast
 import json
 import os
 from pathlib import Path
@@ -8,36 +7,30 @@ import sys
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+import _smoke
+
+ROOT = _smoke.ROOT
 SERVICE = ROOT / 'target/debug/remyad'
 CLI = ROOT / 'target/release/remya'
 
 
 def call(method, *args, ok=True):
-    result = subprocess.run(['gdbus', 'call', '--session', '--dest', 'top.remya.Core1',
-        '--object-path', '/top/remya/Core1', '--method', f'top.remya.Core1.{method}',
-        *args], capture_output=True, text=True, timeout=10)
-    assert (result.returncode == 0) == ok, (result.stdout, result.stderr)
-    return json.loads(ast.literal_eval(result.stdout)[0]) if ok else result.stderr
+    return _smoke.gdbus_call(method, *args, ok=ok, timeout=10)
 
 
 def cli(*args):
-    result = subprocess.run([str(CLI), *args], capture_output=True, text=True, timeout=10)
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
+    return _smoke.cli_call(CLI, *args, timeout=10)
 
 
 def launch():
     service = subprocess.Popen([str(SERVICE)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    deadline = time.monotonic() + 10
-    while True:
-        try:
-            return service, call('Get', 'updates')
-        except AssertionError:
-            if time.monotonic() >= deadline:
-                service.terminate(); service.wait(timeout=10)
-                raise
-            time.sleep(.1)
+    try:
+        _smoke.wait_service_ready(method='Get', arg='updates', process=service)
+        return service, call('Get', 'updates')
+    except BaseException:
+        service.terminate()
+        service.wait(timeout=10)
+        raise
 
 
 def stop(service):
@@ -120,9 +113,8 @@ if __name__ == '__main__':
         schedule_checks()
     else:
         with tempfile.TemporaryDirectory(prefix='remya-updates-') as temporary:
-            environment = dict(os.environ, HOME=temporary, XDG_CONFIG_HOME=temporary + '/config',
-                XDG_DATA_HOME=temporary + '/data', XDG_CACHE_HOME=temporary + '/cache',
-                XDG_STATE_HOME=temporary + '/state', GSETTINGS_BACKEND='keyfile',
-                GIO_USE_VFS='local', NO_AT_BRIDGE='1', GTK_USE_PORTAL='0')
+            environment = _smoke.isolated_env(
+                temporary, extra={'NO_AT_BRIDGE': '1', 'GTK_USE_PORTAL': '0'}
+            )
             subprocess.run(['dbus-run-session', '--', sys.executable, __file__, '--session'], env=environment,
                            check=True, timeout=200)
