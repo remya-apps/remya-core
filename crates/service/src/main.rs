@@ -329,7 +329,12 @@ fn run() -> Result<(), String> {
                     let notify =
                         ["Set", "Resolve", "Manage", "Reload"].contains(&work_method.as_str());
                     let before = notify.then(|| (state.theme_state(), state.accent_state()));
-                    let result = state.execute(&work_method, &work_args);
+                    let result = state.execute(&work_method, &work_args).and_then(|value| {
+                        if work_method == "Quit" {
+                            state.requests.stop_kiosk()?;
+                        }
+                        Ok(value)
+                    });
                     if let Err(error) = &result
                         && work_method == "Set"
                         && work_args[0].starts_with("date-time.")

@@ -15,7 +15,7 @@ Only absolute XDG roots are used. Missing or relative values fall back to absolu
 System filenames remain `display.toml`, `night-light.toml`, `input.toml`,
 `desktop.toml`, `appearance.toml` (desktop light/dark snapshot), `themes.toml`, `text-size.toml`, `language.toml`, `hostname.toml`,
 `default-apps.toml`, `startup.toml`, `network.toml`, `background.toml`, `power.json`,
-`power.runtime.json`, `cameras.toml`, `date-time.toml`, `cleanup.toml`,
+`power.runtime.json`, `cameras.toml`, `date-time.toml`, `cleanup.toml`, `kiosk.json`,
 `appimages.toml`, `updates.json`, and the user-selected `avatar.png`.
 Shared files are `theme.toml` (version and `[theme]`, see
 `config/shared/theme.example.toml`), `accent.toml` (wallpaper accent), and `ai.toml`
@@ -115,6 +115,9 @@ never modifies the old `remya_settings` install.
 The optional root updater is installed separately with
 `sudo python tool/install_system_updater.py`, using `target/release/remya-core-update`
 as its source. Normal Core installation does not request root privileges.
+
+The optional [Kiosk sign-in session](kiosk.md#login-session-deployment) has a
+separate administrator installer for the launcher and display-manager entry.
 
 ## Moving existing configuration
 

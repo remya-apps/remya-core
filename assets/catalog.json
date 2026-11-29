@@ -6536,10 +6536,10 @@
       "id": "kiosk",
       "category": "accounts",
       "title": "Kiosk",
-      "description": "Dedicated sessions and single-app limits",
+      "description": "Configure and preview a dedicated single-application session.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
+      "availability": "available",
+      "reason": "Remya Core stores the app and session name and uses Cage to run the preview.",
       "sources": [
         "uris"
       ],
@@ -6551,28 +6551,28 @@
           "title": "Settings",
           "controls": [
             {
-              "id": "kiosk.279497bb",
-              "title": "Start setup",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Start"
-            },
-            {
               "id": "kiosk.864aff36",
               "title": "Session name",
               "type": "text",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
+              "availability": "available",
+              "reason": "Name of the saved single-application profile.",
               "value": ""
             },
             {
               "id": "kiosk.9ec480c1",
               "title": "Select application",
               "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
+              "availability": "available",
+              "reason": "Choose an installed desktop application compatible with the kiosk session.",
+              "value": "Select"
+            },
+            {
+              "id": "kiosk.preview",
+              "title": "Preview kiosk",
+              "type": "action",
+              "availability": "available",
+              "reason": "Start or stop a nested Cage session on the current Wayland desktop.",
+              "value": "Start"
             }
           ]
         }

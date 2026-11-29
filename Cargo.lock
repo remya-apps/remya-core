@@ -2091,6 +2091,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "remya_kiosk"
+version = "0.3.0"
+dependencies = [
+ "gio",
+ "remya_display",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "remya_network"
 version = "0.3.0"
 dependencies = [
@@ -2150,6 +2162,7 @@ dependencies = [
  "remya_fonts",
  "remya_google_account",
  "remya_input",
+ "remya_kiosk",
  "remya_network",
  "remya_passkeys",
  "remya_power",

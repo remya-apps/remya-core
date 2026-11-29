@@ -93,6 +93,7 @@ No command evaluates shell input. IDs are stable catalog IDs, not translated lab
 | `get catalog` | `Get(s key)` with `catalog` | Sources, categories, and page summaries |
 | `get passkeys` | `Get(s key)` with `passkeys` | USB security-key capabilities and installed provider shortcuts |
 | `passkey-list <device-id>` / `passkey-delete <device-id> <credential-id>` | `PasskeyCredentials(hsss pin, operation, device, credential)` | List or delete discoverable credentials on one USB FIDO2 key |
+| `get kiosk` | `Get(s key)` with `kiosk` | Saved profile, installed app candidates, preview readiness and session availability |
 | `get page:<id>` | `Get(s key)` with `page:<id>` | Complete page, sections, and control metadata |
 | `get <setting-id>` | `Get(s key)` | ID, availability, reason, and current value where implemented |
 | `set <setting-id> <value>` | `Set(ss id, value)` | Effective feature state after successful persistence and system readback |
@@ -956,6 +957,23 @@ Delete reads back the credential list. The CLI prompts for the PIN without echo
 on a terminal and reads one line on redirected input. Credential metadata and
 PINs are neither persisted nor sent in change signals.
 See [USB security key passkeys](passkeys.md) for device requirements.
+
+## Kiosk
+
+`Get("kiosk")` returns the saved `{name,app}` profile or null, compatible
+installed `apps` with `id`, `name` and `icon`, a `preview` with
+`state` and `error`, and `session_installed`. The profile is owned by
+the selected local user. `available` and `reason` describe whether a nested
+preview can start, and `error` reports problems reading the profile.
+
+| Setting ID | Accepted JSON value |
+| --- | --- |
+| `kiosk.864aff36` | Session name string |
+| `kiosk.9ec480c1` | Desktop application ID from the candidate list |
+| `kiosk.preview` | `"start"` or `"stop"` |
+
+An administrator can install the separate login session explicitly. See
+[Kiosk setup](kiosk.md).
 
 ## Sound
 

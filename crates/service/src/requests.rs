@@ -37,6 +37,7 @@ pub struct Requests {
     pub background: Arc<Mutex<BackgroundManager<RealDesktop>>>,
     pub apps: Arc<Mutex<remya_app_preferences::Store>>,
     pub software_dimming: Arc<Mutex<SoftwareDimming>>,
+    kiosk: Arc<Mutex<remya_kiosk::Kiosk>>,
     catalog_prefixes: Arc<BTreeSet<String>>,
 }
 
@@ -87,6 +88,9 @@ impl Requests {
                 remya_display::atomic_write,
             ))),
             software_dimming: Arc::default(),
+            kiosk: Arc::new(Mutex::new(remya_kiosk::Kiosk::new(
+                roots.system.join(remya_kiosk::CONFIG_FILE),
+            ))),
             catalog_prefixes: Arc::new(prefixes),
         }
     }
@@ -94,6 +98,10 @@ impl Requests {
     pub fn is_app_setting(&self, id: &str) -> bool {
         remya_app_preferences::setting_prefix(id)
             .is_some_and(|prefix| !self.catalog_prefixes.contains(prefix))
+    }
+
+    pub fn stop_kiosk(&self) -> Result<(), String> {
+        self.kiosk.lock().unwrap().stop_preview()
     }
 
     pub fn execute(
@@ -131,6 +139,9 @@ impl Requests {
             "Set" if key == passkey_request::OPEN_PROVIDER => {
                 Some(passkey_request::open_provider(&args[1]))
             }
+            "Set" if remya_kiosk::IDS.contains(&key) => {
+                Some(self.kiosk.lock().unwrap().set(key, &args[1]))
+            }
             "Set" if is_google_account_write(key) => Some(self.write_google_account(key, &args[1])),
             "Get" => match key {
                 GOOGLE_ACCOUNT => Some(Ok(serde_json::json!(self.google_account.status()))),
@@ -149,6 +160,10 @@ impl Requests {
                     };
                     value["availability"] = if supported { "available" } else { "planned" }.into();
                     Some(Ok(value))
+                }
+                "kiosk" => Some(Ok(self.kiosk.lock().unwrap().read())),
+                _ if remya_kiosk::IDS.contains(&key) => {
+                    Some(Ok(self.kiosk.lock().unwrap().read_setting(key)))
                 }
                 "theme" => Some(self.theme.lock().unwrap().read()),
                 "accent" => Some(Ok(self.background.lock().unwrap().accent_state())),
