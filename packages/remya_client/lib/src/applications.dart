@@ -12,8 +12,6 @@ const installedAppsSettingIds = {
 const uninstallAppSettingId = 'installed.c3c4a29c';
 
 extension ApplicationsClient on SettingsClient {
-  Future<String> formatCalendarDate(String date) async =>
-      (await call("Get", ["calendar-date:$date"]))["value"] as String;
   Future<Map<String, dynamic>> readInstalledApplications({
     String query = '',
     String sort = 'name',

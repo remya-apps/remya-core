@@ -1,0 +1,426 @@
+//! Versioned shared Remya preference files with one table of string values.
+use remya_appearance::SystemThemeMode;
+use serde_json::{Map, Value, json};
+use std::path::PathBuf;
+
+pub const STYLE: &str = "themes.material-style-variant";
+pub const MODE: &str = "themes.material-theme-mode";
+pub const CONTRAST: &str = "themes.material-contrast";
+
+pub const TIME_FORMAT: &str = "formats.time-format";
+pub const TIME_PATTERN: &str = "formats.time-pattern";
+pub const FIRST_WEEKDAY: &str = "formats.first-weekday";
+pub const DATE_FORMAT: &str = "formats.date-format";
+pub const DATE_PATTERN: &str = "formats.date-pattern";
+
+#[derive(Clone, Copy)]
+enum Accepts {
+    Choice(&'static [&'static str]),
+    /// A Unicode LDML (UTS #35) date pattern, or "" when its format is not `custom`.
+    Pattern,
+}
+use Accepts::{Choice, Pattern};
+
+/// `(setting id, table key, default, accepted values)`.
+type Field = (&'static str, &'static str, &'static str, Accepts);
+
+pub struct Table {
+    pub name: &'static str,
+    fields: &'static [Field],
+    /// `(pattern key, choice key)`: setting the pattern selects `custom`, and
+    /// `custom` requires a pattern.
+    custom: &'static [(&'static str, &'static str)],
+}
+
+pub const THEME: Table = Table {
+    name: "theme",
+    fields: &[
+        (
+            STYLE,
+            "style_variant",
+            "tonal_spot",
+            Choice(&[
+                "tonal_spot",
+                "fidelity",
+                "monochrome",
+                "neutral",
+                "vibrant",
+                "expressive",
+                "content",
+                "rainbow",
+                "fruit_salad",
+            ]),
+        ),
+        (MODE, "theme_mode", "light", Choice(&["light", "dark"])),
+        (
+            CONTRAST,
+            "contrast",
+            "standard",
+            Choice(&["standard", "medium", "high"]),
+        ),
+    ],
+    custom: &[],
+};
+
+/// Time and date formats shared by Remya apps; `system` follows `LC_TIME`.
+pub const FORMATS: Table = Table {
+    name: "formats",
+    fields: &[
+        (
+            TIME_FORMAT,
+            "time_format",
+            "system",
+            Choice(&["system", "12h", "24h", "custom"]),
+        ),
+        (TIME_PATTERN, "time_pattern", "", Pattern),
+        (
+            FIRST_WEEKDAY,
+            "first_weekday",
+            "system",
+            Choice(&["system", "monday", "sunday", "saturday"]),
+        ),
+        (
+            DATE_FORMAT,
+            "date_format",
+            "system",
+            Choice(&["system", "iso", "dmy", "mdy", "custom"]),
+        ),
+        (DATE_PATTERN, "date_pattern", "", Pattern),
+    ],
+    custom: &[
+        ("time_pattern", "time_format"),
+        ("date_pattern", "date_format"),
+    ],
+};
+
+/// Date field letters of UTS #35 that every Remya formatter supports.
+const PATTERN_FIELDS: &str = "GyMLdcEahHkKmsSzZvQ";
+const PATTERN_MAX_CHARS: usize = 64;
+
+/// Checks a UTS #35 pattern: supported field letters, `'quoted'` literals
+/// (`''` is an apostrophe), at least one field and no control characters.
+pub fn check_pattern(pattern: &str) -> Result<(), String> {
+    if pattern.chars().count() > PATTERN_MAX_CHARS {
+        return Err(format!(
+            "Patterns are limited to {PATTERN_MAX_CHARS} characters"
+        ));
+    }
+    let (mut quoted, mut fields) = (false, 0);
+    for c in pattern.chars() {
+        if c.is_control() {
+            return Err("Patterns cannot contain control characters".into());
+        }
+        if c == '\'' {
+            quoted = !quoted;
+        } else if !quoted && c.is_ascii_alphabetic() {
+            if !PATTERN_FIELDS.contains(c) {
+                return Err(format!(
+                    "Unsupported pattern letter {c}; quote literal text"
+                ));
+            }
+            fields += 1;
+        }
+    }
+    if quoted {
+        return Err("Unterminated quote in pattern".into());
+    }
+    if fields == 0 {
+        return Err("Patterns need at least one date or time field".into());
+    }
+    Ok(())
+}
+
+impl Table {
+    pub fn field(&self, id: &str) -> Option<&'static str> {
+        self.fields
+            .iter()
+            .find_map(|&(setting, key, _, _)| (setting == id).then_some(key))
+    }
+
+    pub fn defaults(&self) -> Value {
+        self.normalize(json!({"version": 1}))
+            .expect("valid shared defaults")
+    }
+
+    /// Validates a whole file and fills keys missing from the table with defaults.
+    pub fn normalize(&self, value: Value) -> Result<Value, String> {
+        let name = self.name;
+        let object = value
+            .as_object()
+            .filter(|object| {
+                value["version"] == 1 && object.keys().all(|key| key == "version" || key == name)
+            })
+            .ok_or_else(|| format!("Invalid shared {name} configuration"))?;
+        let empty = Map::new();
+        let table = match object.get(name) {
+            Some(table) => table
+                .as_object()
+                .ok_or_else(|| format!("Invalid {name} table"))?,
+            None => &empty,
+        };
+        if table
+            .keys()
+            .any(|key| !self.fields.iter().any(|&(_, field, _, _)| key == field))
+        {
+            return Err(format!("Invalid {name} table"));
+        }
+        let mut normalized = json!({"version": 1, name: {}});
+        for &(_, field, default, accepts) in self.fields {
+            let selected = match table.get(field) {
+                Some(value) => value
+                    .as_str()
+                    .ok_or_else(|| format!("Invalid {name} {field}"))?,
+                None => default,
+            };
+            match accepts {
+                Choice(choices) if !choices.contains(&selected) => {
+                    return Err(format!("Invalid {name} {field}"));
+                }
+                Pattern if !selected.is_empty() => check_pattern(selected)
+                    .map_err(|error| format!("Invalid {name} {field}: {error}"))?,
+                _ => {}
+            }
+            normalized[name][field] = json!(selected);
+        }
+        for &(pattern, choice) in self.custom {
+            if normalized[name][choice] == "custom" && normalized[name][pattern] == "" {
+                return Err(format!("A custom {name} {choice} needs {pattern}"));
+            }
+        }
+        Ok(normalized)
+    }
+
+    /// One field replaced in a valid `current` value; a pattern also selects `custom`.
+    pub fn with(&self, current: Value, id: &str, value: &str) -> Result<Value, String> {
+        let field = self
+            .field(id)
+            .ok_or_else(|| format!("Unknown {} setting", self.name))?;
+        let mut next = current;
+        next[self.name][field] = json!(value);
+        if let Some(&(_, choice)) = self.custom.iter().find(|&&(pattern, _)| pattern == field) {
+            next[self.name][choice] = json!("custom");
+        }
+        self.normalize(next)
+    }
+}
+
+fn invalid(message: &str) -> String {
+    format!("InvalidArgument:{message}")
+}
+
+fn load(path: &std::path::Path) -> Result<Option<Value>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => toml::from_str(&text)
+            .map(Some)
+            .map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn write(path: &std::path::Path, value: &Value) -> Result<(), String> {
+    let text = toml::to_string(value).map_err(|e| e.to_string())?;
+    remya_display::atomic_write(path, text.as_bytes())
+}
+
+/// A file-backed shared Remya preference, serialized independently of system refreshes.
+pub struct SharedFile {
+    table: &'static Table,
+    path: PathBuf,
+    /// The theme initializes its file on first read; other tables only read defaults.
+    initial: Option<Value>,
+    pub value: Value,
+    /// The last refresh failure; the last valid value stays effective.
+    pub error: Option<String>,
+}
+impl SharedFile {
+    pub fn theme(path: PathBuf) -> Self {
+        Self {
+            table: &THEME,
+            path,
+            initial: Some(THEME.defaults()),
+            value: THEME.defaults(),
+            error: None,
+        }
+    }
+
+    pub fn formats(path: PathBuf) -> Self {
+        Self {
+            table: &FORMATS,
+            path,
+            initial: None,
+            value: FORMATS.defaults(),
+            error: None,
+        }
+    }
+
+    pub fn read(&self) -> Result<Value, String> {
+        match (load(&self.path)?, &self.initial) {
+            (Some(value), _) => self.table.normalize(value),
+            (None, Some(initial)) => {
+                write(&self.path, initial)?;
+                Ok(initial.clone())
+            }
+            (None, None) => Ok(self.table.defaults()),
+        }
+    }
+
+    pub fn refresh_theme(&mut self, system_mode: Option<SystemThemeMode>) -> Result<(), String> {
+        let mode = match system_mode {
+            Some(SystemThemeMode::Dark) => "dark",
+            _ => "light",
+        };
+        self.initial = Some(THEME.with(THEME.defaults(), MODE, mode)?);
+        self.refresh().map(|_| ())
+    }
+
+    /// Rereads the file; true when the effective value changed.
+    pub fn refresh(&mut self) -> Result<bool, String> {
+        let next = self
+            .read()
+            .inspect_err(|error| self.error = Some(error.clone()))?;
+        self.error = None;
+        let changed = next != self.value;
+        self.value = next;
+        Ok(changed)
+    }
+
+    pub fn set(&mut self, id: &str, value: &str) -> Result<Value, String> {
+        let next = self
+            .table
+            .with(self.read()?, id, value)
+            .map_err(|error| invalid(&error))?;
+        write(&self.path, &next)?;
+        self.value = next;
+        self.error = None;
+        Ok(self.value.clone())
+    }
+
+    /// `Get(id)` for one of the table's settings.
+    pub fn setting(&self, id: &str, reason: &Value) -> Result<Value, String> {
+        let field = self.table.field(id).expect("a setting of this table");
+        let value = self.read()?;
+        Ok(
+            json!({"id": id, "availability": "available", "reason": reason, "value": value[self.table.name][field]}),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_schema_matches_existing_client_defaults_and_validation() {
+        assert_eq!(THEME.defaults()["theme"]["style_variant"], "tonal_spot");
+        assert!(
+            THEME
+                .normalize(json!({"version":1,"theme":{"theme_mode":"system"}}))
+                .is_err()
+        );
+        let older = json!({"version":1,"theme":{"style_variant":"expressive","theme_mode":"dark"}});
+        let current = THEME.normalize(older).unwrap();
+        assert_eq!(current["theme"]["contrast"], "standard");
+        let current = THEME.with(current, CONTRAST, "high").unwrap();
+        assert_eq!(THEME.normalize(current.clone()).unwrap(), current);
+        for value in [
+            json!({"version":2}),
+            json!({"version":1,"theme":{"contrast":"maximum"}}),
+            json!({"version":1,"theme":{"contrast":0.5}}),
+            json!({"version":1,"unknown":true}),
+            json!({"version":1,"theme":{"unknown":true}}),
+            json!({"version":1,"theme":{"theme_mode":true}}),
+        ] {
+            assert!(THEME.normalize(value).is_err());
+        }
+    }
+
+    #[test]
+    fn formats_default_to_the_system_locale_and_reject_other_tables() {
+        assert_eq!(
+            FORMATS.defaults(),
+            json!({"version":1,"formats":{"time_format":"system","time_pattern":"","first_weekday":"system","date_format":"system","date_pattern":""}})
+        );
+        let next = FORMATS
+            .with(FORMATS.defaults(), TIME_FORMAT, "24h")
+            .unwrap();
+        assert_eq!(next["formats"]["time_format"], "24h");
+        assert!(FORMATS.with(next.clone(), FIRST_WEEKDAY, "friday").is_err());
+        assert!(FORMATS.with(next, MODE, "dark").is_err());
+        assert!(FORMATS.normalize(json!({"version":1,"theme":{}})).is_err());
+    }
+
+    #[test]
+    fn custom_formats_take_a_checked_uts35_pattern() {
+        let defaults = FORMATS.defaults();
+        assert!(
+            FORMATS
+                .with(defaults.clone(), DATE_FORMAT, "custom")
+                .is_err()
+        );
+        let custom = FORMATS
+            .with(defaults.clone(), DATE_PATTERN, "yyyy-MM-dd EEE 'week'")
+            .unwrap();
+        assert_eq!(custom["formats"]["date_format"], "custom");
+        let iso = FORMATS.with(custom, DATE_FORMAT, "iso").unwrap();
+        assert_eq!(iso["formats"]["date_pattern"], "yyyy-MM-dd EEE 'week'");
+        assert!(FORMATS.with(iso.clone(), DATE_FORMAT, "custom").is_ok());
+        assert_eq!(
+            FORMATS
+                .with(defaults.clone(), TIME_PATTERN, "HH:mm:ss")
+                .unwrap()["formats"]["time_format"],
+            "custom"
+        );
+        for pattern in ["", "yyyy-MM-dd T", "'open", "''", "yyyy\n", &"y".repeat(65)] {
+            assert!(
+                FORMATS
+                    .with(defaults.clone(), DATE_PATTERN, pattern)
+                    .is_err(),
+                "{pattern:?}"
+            );
+        }
+        assert!(check_pattern("h:mm a 'o''clock'").is_ok());
+    }
+
+    #[test]
+    fn shared_formats_read_without_creating_a_file_and_keep_the_last_valid_value() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("formats.toml");
+        let mut formats = SharedFile::formats(path.clone());
+        assert_eq!(formats.read().unwrap(), FORMATS.defaults());
+        assert!(!path.exists());
+        let saved = formats.set(FIRST_WEEKDAY, "sunday").unwrap();
+        assert_eq!(saved["formats"]["first_weekday"], "sunday");
+        assert!(
+            formats
+                .set(TIME_FORMAT, "auto")
+                .unwrap_err()
+                .starts_with("InvalidArgument:")
+        );
+        std::fs::write(&path, "version = 1\n[formats]\ntime_format = 24\n").unwrap();
+        assert!(formats.refresh().is_err());
+        assert_eq!(formats.value, saved);
+    }
+
+    #[test]
+    fn reading_theme_does_not_consume_a_pending_external_change() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("theme.toml");
+        let mut theme = SharedFile::theme(path.clone());
+        theme.refresh_theme(Some(SystemThemeMode::Dark)).unwrap();
+        assert_eq!(theme.value["theme"]["theme_mode"], "dark");
+        let before = theme.value.clone();
+
+        let next = THEME.defaults();
+        write(&path, &next).unwrap();
+        assert_eq!(theme.read().unwrap(), next);
+        assert_eq!(theme.value, before);
+
+        theme.refresh_theme(None).unwrap();
+        assert_eq!(theme.value, next);
+        std::fs::write(path, "invalid").unwrap();
+        assert!(theme.read().is_err());
+        assert!(theme.refresh_theme(None).is_err());
+        assert_eq!(theme.value, next);
+    }
+}

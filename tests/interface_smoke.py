@@ -304,7 +304,6 @@ def installed_apps_checks():
     assert dbus('Set','installed.c3c4a29c',request)=={'removed':app['id']}
     assert not any(a['id']==app['id'] for a in cli('get','installed-apps')['applications'])
     assert (Path(os.environ['HOME'])/'.var/app/org.remya.InstalledSmoke/retain').read_text()=='retain application data'
-    assert cli('get','calendar-date:2026-11-02')==dbus('Get','calendar-date:2026-11-02')
     print('PASS: native package readback and authorization rejection, real isolated user Flatpak uninstall, stale-version rejection, retained data, CLI/D-Bus parity',flush=True)
 
 
@@ -441,6 +440,21 @@ def theme_checks():
     assert cli('set', 'themes.material-theme-mode', 'light')['theme']['theme_mode'] == 'light'
     assert cli('get', 'system')['mode'] == 'dark'
     assert not cli('get', 'appearance')['conflict']
+    formats = cli('get', 'formats')
+    assert formats == dbus('Get', 'formats')
+    assert formats['formats'] == {
+        'time_format': 'system', 'time_pattern': '', 'first_weekday': 'system',
+        'date_format': 'system', 'date_pattern': '',
+    }
+    assert cli('set', 'formats.time-format', '24h')['formats']['time_format'] == '24h'
+    assert dbus('Set', 'formats.date-format', 'iso')['formats']['date_format'] == 'iso'
+    assert cli('get', 'formats.time-format')['value'] == '24h'
+    assert 'InvalidArgument' in cli('set', 'formats.first-weekday', 'friday', ok=False)
+    assert 'InvalidArgument' in cli('set', 'formats.date-format', 'custom', ok=False)
+    custom = dbus('Set', 'formats.date-pattern', "yyyy-MM-dd 'W'")['formats']
+    assert custom['date_format'] == 'custom' and custom['date_pattern'] == "yyyy-MM-dd 'W'"
+    assert 'InvalidArgument' in cli('set', 'formats.time-pattern', 'HH:mm T', ok=False)
+    assert cli('get', 'formats') == dbus('Get', 'formats')
 
 def theme_session():
     service = subprocess.Popen([str(ROOT / 'target/release/remyad')])
@@ -657,12 +671,7 @@ def session_checks():
             assert info['values'][f'about.{setting}']['value'] == Path('/sys/class/dmi/id', filename).read_text().strip()
         raw_date = Path('/sys/class/dmi/id/bios_date').read_text().strip()
         month, day, year = raw_date.split('/')
-        locale_values = subprocess.check_output(['gdbus', 'call', '--system', '--dest', 'org.freedesktop.locale1', '--object-path', '/org/freedesktop/locale1', '--method', 'org.freedesktop.DBus.Properties.Get', 'org.freedesktop.locale1', 'Locale'], text=True)
-        time_locale = re.search(r"'LC_TIME=([^']+)'", locale_values) or re.search(r"'LANG=([^']+)'", locale_values)
-        date_env = dict(os.environ, LC_TIME=time_locale[1] if time_locale else 'C', TZ='UTC0')
-        date_env.pop('LC_ALL', None)
-        expected_date = subprocess.check_output(['/usr/bin/date', '--date', f'{year}-{month}-{day}', '+%x'], env=date_env, text=True).strip()
-        assert info['values']['about.firmware-date']['value'] == expected_date
+        assert info['values']['about.firmware-date']['value'] == f'{year}-{month}-{day}'
         assert all('\u00b7' not in (field['value'] or '') for field in info['values'].values())
         ram_kib = next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines() if line.startswith('MemTotal:'))
         assert f'{ram_kib / 1024**2:.2f} GiB' == info['values']['about.d014ab77']['value']

@@ -4,7 +4,7 @@ mod passkey_request;
 mod paths;
 mod privileged;
 mod requests;
-mod shared_theme;
+mod shared_tables;
 mod state;
 use gio::glib::{self, variant::ToVariant};
 use std::sync::{Arc, Mutex};
@@ -211,6 +211,7 @@ fn run() -> Result<(), String> {
     let (avatar_changed, avatar_changes) = std::sync::mpsc::sync_channel(1);
     let requests = initial.requests.clone();
     let apps = requests.apps.clone();
+    let formats = requests.formats.clone();
     let appimages = initial.appimages.clone();
     let storage = initial.storage.clone();
     let bluetooth = initial.bluetooth.clone();
@@ -302,6 +303,8 @@ fn run() -> Result<(), String> {
                                         .starts_with(remya_display::software_dimming::OUTPUT_PREFIX)
                                     {
                                         remya_display::software_dimming::TOPIC
+                                    } else if shared_tables::FORMATS.field(&args[0]).is_some() {
+                                        shared_tables::FORMATS.name
                                     } else {
                                         &args[0]
                                     };
@@ -346,7 +349,7 @@ fn run() -> Result<(), String> {
                         .unwrap_or_default();
                     if let Err(error) = &result
                         && work_method == "Set"
-                        && shared_theme::field(&work_args[0]).is_some()
+                        && shared_tables::THEME.field(&work_args[0]).is_some()
                     {
                         signals.push(("error", serde_json::json!({"message":error})));
                     }
@@ -518,8 +521,20 @@ fn run() -> Result<(), String> {
         let bus = poll_bus.clone();
         if ticks.is_multiple_of(30) {
             let apps = apps.clone();
+            let formats = formats.clone();
             std::thread::spawn(move || {
                 apps.lock().unwrap().rescan();
+                {
+                    let mut formats = formats.lock().unwrap();
+                    let error = formats.error.clone();
+                    match formats.refresh() {
+                        Ok(true) => signal(&bus, "formats", &formats.value),
+                        Err(message) if Some(&message) != error.as_ref() => {
+                            signal(&bus, "error", &serde_json::json!({"message": message}));
+                        }
+                        _ => {}
+                    }
+                }
                 let mut s = state.lock().unwrap();
                 let before = s.theme_state();
                 let appearance = s.appearance.state();

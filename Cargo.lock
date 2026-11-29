@@ -2226,7 +2226,6 @@ version = "0.3.0"
 dependencies = [
  "gdk-pixbuf",
  "gio",
- "remya_date_time",
  "serde",
  "serde_json",
  "sysinfo",

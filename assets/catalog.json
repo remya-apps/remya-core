@@ -6662,7 +6662,7 @@
       "id": "language",
       "category": "time",
       "title": "Language and Region",
-      "description": "Display language, regional format and keyboard layouts",
+      "description": "Display language, regional format, time and date formats and keyboard layouts",
       "preview": "none",
       "availability": "available",
       "reason": "Uses systemd-localed for the language and formats, and Hyprland input options for keyboard layouts.",
@@ -6704,6 +6704,54 @@
                 "Same as display language"
               ],
               "value": "Same as display language"
+            }
+          ]
+        },
+        {
+          "title": "Time and date formats",
+          "controls": [
+            {
+              "id": "formats.time-format",
+              "title": "Time format",
+              "type": "choice",
+              "availability": "available",
+              "reason": "Applies to all Remy'a apps immediately. System follows the regional format; Custom takes a Unicode UTS #35 date pattern such as yyyy-MM-dd.",
+              "options": [
+                "System",
+                "12-hour",
+                "24-hour",
+                "Custom"
+              ],
+              "value": "System"
+            },
+            {
+              "id": "formats.first-weekday",
+              "title": "First day of week",
+              "type": "choice",
+              "availability": "available",
+              "reason": "Applies to all Remy'a apps immediately. System follows the regional format; Custom takes a Unicode UTS #35 date pattern such as yyyy-MM-dd.",
+              "options": [
+                "System",
+                "Monday",
+                "Sunday",
+                "Saturday"
+              ],
+              "value": "System"
+            },
+            {
+              "id": "formats.date-format",
+              "title": "Short date",
+              "type": "choice",
+              "availability": "available",
+              "reason": "Applies to all Remy'a apps immediately. System follows the regional format; Custom takes a Unicode UTS #35 date pattern such as yyyy-MM-dd.",
+              "options": [
+                "System",
+                "2026-11-29",
+                "29/11/2026",
+                "11/29/2026",
+                "Custom"
+              ],
+              "value": "System"
             }
           ]
         },

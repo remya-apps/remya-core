@@ -5,6 +5,7 @@ export 'src/dbus_client.dart';
 export 'src/launcher.dart';
 export 'src/paths.dart';
 export 'src/theme_config.dart';
+export 'src/formats.dart';
 export 'src/system_information.dart';
 export 'src/default_apps.dart';
 export 'src/applications.dart';

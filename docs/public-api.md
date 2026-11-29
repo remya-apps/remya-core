@@ -130,6 +130,11 @@ Available system and shared preferences are writable through both interfaces; Sy
 | `date-time.098d06ec` | `sync` (automatic time must be enabled) |
 | `date-time.7e33a213` | JSON array of NTP host names/IP addresses; `[]` selects Default |
 | Language and Region settings | See [Language and Region](#language-and-region) |
+| `formats.time-format` | `system`, `12h`, `24h`, `custom` for Remya apps |
+| `formats.time-pattern` | UTS #35 time pattern such as `HH:mm:ss`; also selects `custom` |
+| `formats.first-weekday` | `system`, `monday`, `sunday`, `saturday` for Remya apps |
+| `formats.date-format` | `system`, `iso` (`2026-11-29`), `dmy` (`29/11/2026`), `mdy` (`11/29/2026`), `custom` for Remya apps |
+| `formats.date-pattern` | UTS #35 date pattern such as `yyyy-MM-dd EEE`; also selects `custom` |
 | `date-time.6422d209` | JSON object with `local_time` and `timezone` |
 | Display settings | See [Display](#display) |
 
@@ -178,6 +183,7 @@ appearance operations emit `Changed("appearance", json)`.
 ## Changes, errors, and concurrency
 
 `Changed("theme", json)` publishes successfully committed effective themes.
+`Changed("formats", json)` publishes shared time and date formats after writes and external file changes.
 `Changed("date-time", json)` publishes date/time readback, conflicts, and feature errors; `watch all` includes it.
 `Changed("night-light", json)` publishes Night light state after writes, reconciliation and detected changes; `watch all` includes it.
 `Changed("display", json)` publishes display state after writes, confirmation expiry, reconciliation, and Hyprland output events; `watch all` includes it.
@@ -219,7 +225,8 @@ settings instance per session. Read-only operations do not write system settings
 extensions. `SettingsClient.manage(feature)` calls Manage; `call` exposes every
 Core1 operation. Shared Flutter theme, identity adapters and settings pages live in
 `packages/remya_ui`. Applications opt into the shared Material theme page through
-`remyaMaterialThemePage`. Settings embeds the same editor alongside system controls.
+`remyaMaterialThemePage`, and into shared time and date formats through
+`remyaFormatsPage`. Settings embeds the same editor alongside system controls.
 The shared theme TOML still contains version and `[theme]` only; accent and custom
 AI endpoints have independent shared files.
 
@@ -345,6 +352,43 @@ session's environment differs. Unmanaged reads follow the system values without 
 writes are refused during a conflict; `Resolve language system|settings` adopts the
 system values or writes the saved ones with readback. `LC_ALL` or per-user locale
 files can still override these for some programs.
+
+### Shared time and date formats
+
+`Get formats` returns `{"version":1,"formats":{"time_format":…,"time_pattern":…,"first_weekday":…,"date_format":…,"date_pattern":…}}`
+from `shared/formats.toml`. Like the shared theme, the file is owned by Remya,
+contains only `version` and `[formats]`, applies to Remya apps immediately and
+never changes `LC_TIME` or other programs. `system` follows each app's regional
+format (`LC_ALL`, `LC_TIME`, then `LANG`). Reads use defaults without creating the
+file; the first successful `Set formats.<id> <value>` writes it atomically and
+emits `Changed("formats", value)`. External replacements are noticed within 30
+seconds and published the same way; invalid files keep the last valid value and
+emit one `Changed("error")`. In Dart, `FormatsConfig` parses the value and
+`remya_ui` provides `RemyaFormatsController`, `RemyaFormatsScope` (placed in
+`MaterialApp.builder`, also driving `MediaQuery.alwaysUse24HourFormat`),
+`RemyaFormats.of(context)` for formatting and `remyaFormatsPage` for app settings
+windows.
+
+Custom patterns use the date field symbols of
+[Unicode Technical Standard #35](https://www.unicode.org/reports/tr35/tr35-dates.html#Date_Field_Symbol_Table)
+(the syntax of ICU, CLDR and Dart `intl`): `yyyy`, `MM`, `dd`, `EEE`, `HH`,
+`hh`, `mm`, `ss`, `a` and so on, with literal text in single quotes (`''` is an
+apostrophe). Remya accepts the field letters `GyMLdcEahHkKmsSzZvQ`, at most 64
+characters, at least one field and no control characters; other unquoted ASCII
+letters are rejected because UTS #35 reserves them. Setting a pattern selects
+`custom` in the same write, a pattern is kept while another format is selected,
+and `custom` without a pattern is rejected. A custom time pattern replaces each
+app's own seconds and day-period layout; `H` or `k` makes it 24-hour, `h` or `K`
+12-hour. A custom date pattern is used wherever an app shows a short date,
+including places that normally omit the year.
+
+```sh
+remya get formats
+remya set formats.time-format 24h
+remya set formats.date-pattern "yyyy-MM-dd EEE"
+remya set formats.first-weekday monday
+remya set formats.date-format iso
+```
 
 Keyboard layouts are `input` options (see
 [Mouse, touchpad and keyboard shortcuts](#mouse-touchpad-and-keyboard-shortcuts)):
@@ -509,7 +553,8 @@ hostname, manufacturer, model, model revision, motherboard manufacturer/model,
 and physical/logical processor counts; it does not refresh process, disk, or network lists. RAM is not a
 firmware DIMM capacity measurement. Firmware manufacturer, version and release
 date are read from the three fixed public Linux DMI sysfs attributes
-`bios_vendor`, `bios_version`, and `bios_date`. Empty values and common firmware
+`bios_vendor`, `bios_version`, and `bios_date`; the date is reported as
+ISO `YYYY-MM-DD` so apps apply the shared date format. Empty values and common firmware
 placeholders are reported as unavailable. Read failures remain per-field errors.
 
 The GUI reads on page entry and offers Refresh. No observations are persisted or
@@ -704,7 +749,6 @@ See [Installed apps](installed-apps.md) for package scope, metadata limits, and 
 | `get installed-app:<id>` | `Get("installed-app:<id>")` | One observed application with `id`, `name`, serialized GIcon `icon`, `source`, nullable `version`, byte `size`, epoch-seconds `installed`, `package`, `location`, `token`, `uninstallable`, `reason`, and `related` launchers |
 | `get <installed-setting-id>` | `Get(id)` | Observed inventory with the setting's ID and availability |
 | `set installed.c3c4a29c <json>` | `Set(id, json)` | `{"removed":"<id>"}` after package-manager success and readback |
-| `get calendar-date:<YYYY-MM-DD>` | `Get("calendar-date:<date>")` | `value` formatted under the current system LC_TIME, with LANG fallback |
 
 Uninstall JSON is `{"id":"org.example.App.desktop","token":"<observed-version>"}` or a Flatpak inventory ID `flatpak:<installation>:<app>/<arch>/<branch>` with its observed commit token. Do not invent IDs or tokens. The four inspection/view control IDs reject Set with ReadOnly. Manual installations cannot be uninstalled. Native and system-Flatpak changes require the existing explicitly authorized GUI session. `Changed("installed-apps", {})` invalidates inventory after uninstall attempts. The Dart ApplicationsClient exposes the same operations.
 

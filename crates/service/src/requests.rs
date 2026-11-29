@@ -2,7 +2,8 @@
 use crate::{
     ai, passkey_request,
     paths::Roots,
-    state::{SharedTheme, State},
+    shared_tables::{FORMATS, SharedFile},
+    state::State,
 };
 use remya_applications as applications;
 use remya_background::{BackgroundManager, RealDesktop};
@@ -19,6 +20,8 @@ const GOOGLE_AVATAR_SYNC: &str = "google-account.avatar-sync";
 const GOOGLE_CANCEL: &str = "google-account.cancel";
 const GOOGLE_DISCONNECT: &str = "google-account.disconnect";
 
+const FORMATS_REASON: &str = "Applies to all Remy'a apps.";
+
 pub fn is_google_account_write(id: &str) -> bool {
     [
         GOOGLE_CONNECT,
@@ -33,7 +36,8 @@ pub fn is_google_account_write(id: &str) -> bool {
 pub struct Requests {
     pub ai: Arc<ai::Ai>,
     pub google_account: Arc<remya_google_account::Account>,
-    pub theme: Arc<Mutex<SharedTheme>>,
+    pub theme: Arc<Mutex<SharedFile>>,
+    pub formats: Arc<Mutex<SharedFile>>,
     pub background: Arc<Mutex<BackgroundManager<RealDesktop>>>,
     pub apps: Arc<Mutex<remya_app_preferences::Store>>,
     pub software_dimming: Arc<Mutex<SoftwareDimming>>,
@@ -69,8 +73,11 @@ impl Requests {
             }
         }
         Self {
-            theme: Arc::new(Mutex::new(SharedTheme::new(
+            theme: Arc::new(Mutex::new(SharedFile::theme(
                 roots.shared.join("theme.toml"),
+            ))),
+            formats: Arc::new(Mutex::new(SharedFile::formats(
+                roots.shared.join("formats.toml"),
             ))),
             background: Arc::new(Mutex::new(background)),
             ai: Arc::new(ai::Ai::new(
@@ -115,6 +122,14 @@ impl Requests {
             return match method {
                 "Get" => Some(Ok(self.software_dimming.lock().unwrap().get(output))),
                 "Set" => Some(self.software_dimming.lock().unwrap().set(output, &args[1])),
+                _ => None,
+            };
+        }
+        if FORMATS.field(key).is_some() {
+            let mut formats = self.formats.lock().unwrap();
+            return match method {
+                "Get" => Some(formats.setting(key, &FORMATS_REASON.into())),
+                "Set" => Some(formats.set(key, &args[1])),
                 _ => None,
             };
         }
@@ -166,6 +181,7 @@ impl Requests {
                     Some(Ok(self.kiosk.lock().unwrap().read_setting(key)))
                 }
                 "theme" => Some(self.theme.lock().unwrap().read()),
+                "formats" => Some(self.formats.lock().unwrap().read()),
                 "accent" => Some(Ok(self.background.lock().unwrap().accent_state())),
                 "installed-apps" => Some(applications::read()),
                 _ if key.starts_with("installed-apps:") => Some(applications::search(&key[15..])),

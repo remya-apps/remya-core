@@ -99,7 +99,6 @@
          Resolve default-apps accepts system or settings.
          installed-apps and installed-app:<id> read desktop/package inventory.
          installed-apps:<JSON query/source/sort> filters and sorts the same inventory.
-         calendar-date:<YYYY-MM-DD> formats a date under system LC_TIME.
          Set installed.c3c4a29c accepts JSON id/token and returns removed after readback.
          Native/system uninstall uses the authorized private helper; manual entries reject uninstall.
          Get appimages reads the AppImage library; appimages.* Set values are documented in docs/public-api.md.

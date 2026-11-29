@@ -3,4 +3,5 @@ library;
 
 export 'src/theme.dart';
 export 'src/theme_controller.dart';
+export 'src/formats.dart';
 export 'ai_identity.dart';
