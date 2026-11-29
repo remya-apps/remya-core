@@ -9,18 +9,12 @@ PowerProfiles is required at `org.freedesktop.UPower.PowerProfiles`, object
 changes write `ActiveProfile` and verify fresh readback. UPower supplies aggregate
 battery percentage, state and external-power status.
 
-Screen, lock and sleep timeouts edit only unambiguous listeners in
-`$XDG_CONFIG_HOME/hypr/hypridle.conf`: screen off is the `hl.dsp.dpms` disable
-action, lock is `on-timeout = loginctl lock-session`, and sleep is a suspend
-command. Commands remain intact. Never comments out the listener using
-`# remya-disabled: ` prefixes, which Settings can reverse. A missing lock
-listener reads as Never; choosing a time appends one. **Lock before sleep**
-is the `before_sleep_cmd = loginctl lock-session` line in `general`; turning it
-off comments it out the same way, turning it on restores it or adds it to
-`general`, and a different `before_sleep_cmd` command is never replaced. The
-locking options are shown only when `general` sets `lock_cmd`, reported as
-`system.can_lock`, because `loginctl lock-session` does nothing otherwise. The
-Power page draws all three timeouts on one idle timeline.
+Screen and sleep timeouts edit only unambiguous listeners in
+`$XDG_CONFIG_HOME/hypr/hypridle.conf`: screen off uses the `hl.dsp.dpms` disable
+action, and sleep uses a suspend command. Choosing Never comments out the
+listener using `# remya-disabled: ` prefixes, which Settings can reverse.
+The Power page shows both timeouts on its idle timeline. Existing session-lock
+listeners and commands in `hypridle.conf` are preserved byte-for-byte.
 Includes, duplicate targets and unsupported shapes are refused. The current-user
 hypridle instance is restarted; failure restores the previous file and attempts
 recovery. Other idle daemons are not supported.
@@ -91,7 +85,7 @@ policy predicates, safe timeout transformations and service dispatch.
 is read-only for host settings. Add `exercise` to switch profiles, exercise the
 automatic include-AC policy and built-in dimming, restoring the starting profile.
 This workstation passed that roundtrip on 2026-11-04, and the first SQLite sample
-was read back at 96 percent with external power. The hypridle timeout/restart roundtrip also passed and restored the original file byte-for-byte; on 2026-11-09 it also changed the lock timeout and toggled lock before sleep on the live configuration before restoring it. Real suspend/resume and actual
+was read back at 96 percent with external power. The hypridle timeout/restart roundtrip also passed and restored the original file byte-for-byte. Real suspend/resume and actual
 idle timeout expiry require separate desktop verification.
 
 On a running Hyprland session, `dbus-run-session -- python tests/power_interface_smoke.py --with-hypridle`

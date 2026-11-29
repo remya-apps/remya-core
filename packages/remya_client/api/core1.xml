@@ -24,8 +24,7 @@
        (none|detect|script|manual), proxy.script (URL), proxy.http|https|socks
        (host:port or empty), proxy.ignore (JSON list). Changed uses the written ID. -->
   <!-- Power: Get power|battery-saver; Set power.5a4f0131 (JSON profile),
-       power.5e3af39c|power.8b4c8522|power.lock-after (seconds, 0=Never),
-       power.lock-before-sleep (bool),
+       power.5e3af39c|power.8b4c8522 (seconds, 0=Never),
        battery-saver.743773bd|battery-saver.07945503|battery-saver.power-source (bool),
        battery-saver.9b0caf70 (0,10,20,30,50,100 or boolean toggle).
        Get/Set battery-saver.off-threshold (-1=Follow turn-on,0=Never,30,50,70,80,90,100).

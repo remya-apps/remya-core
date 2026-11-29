@@ -938,7 +938,7 @@ Avatar JSON is `{"path":"/absolute/image.png","crop":{"left":0,"top":0,"right":1
 GUI cropping and input behavior are documented in the
 [Settings client](../../remya-settings/docs/gui-client.md#avatar-editor).
 
-Username rejects Set with ReadOnly. `Changed("account-information", state)` reports avatar changes through the same versioned interface; `AccountInformationClient` supplies pure Dart helpers. Remya Settings and Remya Bar can edit the same picture with the shared avatar editor. When Google avatar sync is enabled, the account state uses the cached Google photo if it is available. Core preserves the user's local picture. The write affects only Remya’s picture and runs with ordinary user permissions. Manage Account and Login options remain unavailable previews.
+Username rejects Set with ReadOnly. `Changed("account-information", state)` reports avatar changes through the same versioned interface; `AccountInformationClient` supplies pure Dart helpers. Remya Settings and Remya Bar can edit the same picture with the shared avatar editor. When Google avatar sync is enabled, the account state uses the cached Google photo if it is available. Core preserves the user's local picture. The write affects only Remya’s picture and runs with ordinary user permissions. Manage Account remains an unavailable preview.
 
 ## Sound
 
@@ -1028,6 +1028,7 @@ The automatic Energy saver activation threshold accepts integer selections or a 
 `Set("power.idle-daemon", "start")` ensures hypridle is running in the
 graphical session and returns `{"running":true}`. Bar calls this on startup.
 The CLI accepts `set power.idle-daemon start`.
+Power manages screen-off and sleep timeouts. Remya Screen Locker owns lock screen preferences.
 
 `Get("power.keep-awake")` reports the Settings-owned session inhibitor in `value`.
 `Set("power.keep-awake", "true"|"false")` acquires or releases it and emits

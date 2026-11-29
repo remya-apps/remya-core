@@ -28,7 +28,7 @@ Supplemental reference material comes from [Advanced settings](https://learn.mic
 | Sound | Output & input, Volume mixer and Devices | Native per-user PipeWire audio through libpulse; see [Sound](sound.md) |
 | Bluetooth & devices | Pairing, printers, cameras, mouse, touchpad, touch, USB, phone and accessory devices | Future Linux device service integrations |
 | Network & Internet | Status, Wi-Fi, Ethernet, VPN, hotspot, airplane mode, cellular, proxy, adapters, usage | Future network service integration |
-| Appearance | Background (image or video), colors and themes (merged), lock screen, launcher, panel, fonts, lighting | Future Hyprland and desktop component configuration |
+| Appearance | Background (image or video), colors and themes (merged), launcher, panel, fonts, lighting | Future Hyprland and desktop component configuration |
 | Apps | Installed apps, defaults and startup | Future package and XDG application integration |
 | Accounts | Identity, login, local users, backup, credentials and passkeys | Future Linux session and account integration |
 | Time & language | Clock, synchronization, region, languages, speech and external input-method configuration tools | Future locale and input method integration |

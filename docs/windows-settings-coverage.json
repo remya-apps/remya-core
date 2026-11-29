@@ -10,18 +10,6 @@
       "title": "Set up a kiosk"
     },
     {
-      "uri": "ms-settings:signinoptions",
-      "page": "signin",
-      "sourceCategory": "Accounts",
-      "title": "Sign-in options"
-    },
-    {
-      "uri": "ms-settings:signinoptions-dynamiclock",
-      "page": "dynamic-lock",
-      "sourceCategory": "Accounts",
-      "title": "Sign-in options"
-    },
-    {
       "uri": "ms-settings:sync",
       "page": "backup",
       "sourceCategory": "Accounts",
@@ -32,12 +20,6 @@
       "page": "backup",
       "sourceCategory": "Accounts",
       "title": "Sync your settings"
-    },
-    {
-      "uri": "ms-settings:signinoptions-launchfingerprintenrollment",
-      "page": "hello-fingerprint",
-      "sourceCategory": "Accounts",
-      "title": "Windows Hello setup"
     },
     {
       "uri": "ms-settings:yourinfo",
@@ -298,12 +280,6 @@
       "title": "Fonts"
     },
     {
-      "uri": "ms-settings:lockscreen",
-      "page": "lockscreen",
-      "sourceCategory": "Personalization",
-      "title": "Lock screen"
-    },
-    {
       "uri": "ms-settings:themes",
       "page": "themes",
       "sourceCategory": "Personalization",
@@ -512,12 +488,6 @@
       "page": "speech",
       "sourceCategory": "Time and language",
       "title": "Speech"
-    },
-    {
-      "uri": "ms-settings:signinoptions-launchsecuritykeyenrollment",
-      "page": "security-key",
-      "sourceCategory": "Update and security",
-      "title": "Launch Security Key Enrollment"
     },
     {
       "uri": "ms-settings:windowsupdate",
