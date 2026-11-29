@@ -1,6 +1,6 @@
 //! Request paths whose work must not run under the system-feature State lock.
 use crate::{
-    ai,
+    ai, passkey_request,
     paths::Roots,
     state::{SharedTheme, State},
 };
@@ -125,9 +125,31 @@ impl Requests {
             "OpenApp" => Some(self.apps.lock().unwrap().open(key, &args[1])),
             "Get" if ai::Ai::is_get(key) => Some(self.ai.get(key)),
             "Set" if ai::SET_IDS.contains(&key) => Some(self.ai.set(key, &args[1])),
+            "Set" if key == passkey_request::DELETE => Some(Err(
+                "InvalidArgument:Use PasskeyCredentials with an anonymous PIN pipe.".into(),
+            )),
+            "Set" if key == passkey_request::OPEN_PROVIDER => {
+                Some(passkey_request::open_provider(&args[1]))
+            }
             "Set" if is_google_account_write(key) => Some(self.write_google_account(key, &args[1])),
             "Get" => match key {
                 GOOGLE_ACCOUNT => Some(Ok(serde_json::json!(self.google_account.status()))),
+                "passkeys" => Some(Ok(passkey_request::state())),
+                passkey_request::LIST
+                | passkey_request::DELETE
+                | passkey_request::OPEN_PROVIDER => {
+                    let mut value = passkey_request::state();
+                    value["id"] = key.into();
+                    let supported = if key == passkey_request::OPEN_PROVIDER {
+                        value["providers"]
+                            .as_array()
+                            .is_some_and(|providers| !providers.is_empty())
+                    } else {
+                        value["available"] == true
+                    };
+                    value["availability"] = if supported { "available" } else { "planned" }.into();
+                    Some(Ok(value))
+                }
                 "theme" => Some(self.theme.lock().unwrap().read()),
                 "accent" => Some(Ok(self.background.lock().unwrap().accent_state())),
                 "installed-apps" => Some(applications::read()),

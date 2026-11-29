@@ -144,6 +144,16 @@
       <arg type="s" name="request" direction="in"/>
       <arg type="s" name="result" direction="out"/>
     </method>
+    <!-- List or delete discoverable credentials on one security key.
+         Pass an empty credential ID for list. PIN is supplied over an anonymous
+         pipe. Credential data is returned only to the caller. -->
+    <method name="PasskeyCredentials">
+      <arg type="h" name="pin" direction="in"/>
+      <arg type="s" name="operation" direction="in"/>
+      <arg type="s" name="device" direction="in"/>
+      <arg type="s" name="credential" direction="in"/>
+      <arg type="s" name="result" direction="out"/>
+    </method>
     <!-- Manage opts a feature into persistence and returns its Get payload.
          Unknown features fail with InvalidArgument. Get/Reload never opt in. -->
     <method name="Manage">

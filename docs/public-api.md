@@ -91,6 +91,8 @@ No command evaluates shell input. IDs are stable catalog IDs, not translated lab
 | `get display-brightness` | `Get(s key)` with `display-brightness` | Hardware brightness per active output, or why it is unavailable |
 | `get display-brightness:<output>` | `Get(s key)` with `display-brightness:<output>` | Hardware brightness for one active output |
 | `get catalog` | `Get(s key)` with `catalog` | Sources, categories, and page summaries |
+| `get passkeys` | `Get(s key)` with `passkeys` | USB security-key capabilities and installed provider shortcuts |
+| `passkey-list <device-id>` / `passkey-delete <device-id> <credential-id>` | `PasskeyCredentials(hsss pin, operation, device, credential)` | List or delete discoverable credentials on one USB FIDO2 key |
 | `get page:<id>` | `Get(s key)` with `page:<id>` | Complete page, sections, and control metadata |
 | `get <setting-id>` | `Get(s key)` | ID, availability, reason, and current value where implemented |
 | `set <setting-id> <value>` | `Set(ss id, value)` | Effective feature state after successful persistence and system readback |
@@ -939,6 +941,21 @@ GUI cropping and input behavior are documented in the
 [Settings client](../../remya-settings/docs/gui-client.md#avatar-editor).
 
 Username rejects Set with ReadOnly. `Changed("account-information", state)` reports avatar changes through the same versioned interface; `AccountInformationClient` supplies pure Dart helpers. Remya Settings and Remya Bar can edit the same picture with the shared avatar editor. When Google avatar sync is enabled, the account state uses the cached Google photo if it is available. Core preserves the user's local picture. The write affects only Remya’s picture and runs with ordinary user permissions. Manage Account remains an unavailable preview.
+
+## Passkeys
+
+`Get("passkeys")` reports `available`, `reason`, and USB FIDO2 `devices`
+with opaque `id`, `name`, `supported`, and `reason`. It also lists installed
+`providers` as `{id,name}`. `Set("passkeys.open-provider", "\"google-chrome\"")`
+opens the installed Chrome profile's fixed Google Password Manager settings page.
+
+`PasskeyCredentials` accepts `list` with an empty credential ID, or `delete`
+with one opaque credential ID previously returned for the device. Both operations
+take a bounded, anonymous PIN pipe and return `{credentials:[{id,rp_id,user_name,display_name}]}`.
+Delete reads back the credential list. The CLI prompts for the PIN without echo
+on a terminal and reads one line on redirected input. Credential metadata and
+PINs are neither persisted nor sent in change signals.
+See [USB security key passkeys](passkeys.md) for device requirements.
 
 ## Sound
 

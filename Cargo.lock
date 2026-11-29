@@ -2104,6 +2104,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "remya_passkeys"
+version = "0.3.0"
+dependencies = [
+ "libc",
+ "libloading",
+ "serde",
+ "sha2",
+ "zeroize",
+]
+
+[[package]]
 name = "remya_power"
 version = "0.3.0"
 dependencies = [
@@ -2140,6 +2151,7 @@ dependencies = [
  "remya_google_account",
  "remya_input",
  "remya_network",
+ "remya_passkeys",
  "remya_power",
  "remya_printers",
  "remya_sound",

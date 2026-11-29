@@ -8227,10 +8227,10 @@
       "id": "passkeys",
       "category": "accounts",
       "title": "Passkeys",
-      "description": "Credentials and providers on the device",
+      "description": "Manage passkeys on a USB security key or open Google Password Manager.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
+      "availability": "available",
+      "reason": "Works with USB FIDO2 security keys that support credential management.",
       "sources": [
         "passkeys"
       ],
@@ -8241,82 +8241,41 @@
           "controls": [
             {
               "id": "passkeys.8fbaa646",
-              "title": "Search for a pass key",
+              "title": "Search passkeys",
               "type": "text",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
+              "availability": "available",
+              "reason": "Filter the credentials read from the selected security key by site or account.",
               "value": ""
             },
             {
               "id": "passkeys.6e953913",
-              "title": "Saved pass keys",
+              "title": "Saved passkeys",
               "type": "info",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
+              "availability": "available",
+              "reason": "Read discoverable credentials on the selected USB FIDO2 security key after PIN verification.",
               "value": "Not read"
             },
             {
               "id": "passkeys.53d248e4",
-              "title": "Delete the passkey",
+              "title": "Delete passkey",
               "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "passkeys.93d889c1",
-              "title": "Advanced passkey options",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
+              "availability": "available",
+              "reason": "Delete one selected credential from the verified security key and refresh its credential list.",
               "value": "Configuration"
             }
           ]
-        }
-      ],
-      "children": [
-        "passkeys-advanced"
-      ]
-    },
-    {
-      "id": "passkeys-advanced",
-      "category": "accounts",
-      "title": "Passkey advanced options",
-      "description": "Local storage and third-party key services",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "passkeys"
-      ],
-      "windowsUris": [],
-      "sections": [
+        },
         {
-          "title": "Settings",
+          "title": "Advanced",
+          "collapsed": true,
           "controls": [
             {
-              "id": "passkeys-advanced.71fe6bdc",
-              "title": "Save the passkey on this device",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "passkeys-advanced.973ee8b8",
-              "title": "Third-party pass key providers",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "passkeys-advanced.786de3b4",
-              "title": "Configure Key Service",
+              "id": "passkeys.open-provider",
+              "title": "Google Password Manager",
               "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
+              "availability": "available",
+              "reason": "Open the installed Chrome profile’s Google Password Manager settings.",
+              "value": "Open"
             }
           ]
         }

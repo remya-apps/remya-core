@@ -14,6 +14,8 @@ const usage = '''Usage: remya <command> [arguments]
   set google-account.disconnect '{}'  Revoke the shared Google connection
   google-calendar <json|->            Read Google calendars and events; - reads JSON from stdin
   google-tasks <json|->               Run an account-bound Google Tasks operation; - reads JSON from stdin
+  passkey-list <device-id>           List passkeys on a security key
+  passkey-delete <device-id> <id>     Delete one passkey from a security key
   replace <setting-id> <json|-> <revision>  Save an app preference if unchanged
   open-app <app> [page]              Open registered application settings
   install-appimage <path>            Install an AppImage and show its progress in Settings
@@ -41,6 +43,37 @@ Future<void> main(List<String> arguments) async {
   try {
     final command = arguments.first;
     final args = arguments.skip(1).toList();
+    if (command == 'passkey-list' || command == 'passkey-delete') {
+      final deleting = command == 'passkey-delete';
+      if (args.length != (deleting ? 2 : 1)) {
+        throw ArgumentError(
+          'Expected a device ID and, for deletion, a credential ID.',
+        );
+      }
+      if (stdin.hasTerminal) stderr.write('Security key PIN: ');
+      final echo = stdin.hasTerminal ? stdin.echoMode : null;
+      final String? pin;
+      try {
+        if (echo != null) stdin.echoMode = false;
+        pin = stdin.readLineSync(encoding: utf8);
+      } finally {
+        if (echo != null) {
+          stdin.echoMode = echo;
+          stderr.writeln();
+        }
+      }
+      if (pin == null) throw ArgumentError('A security key PIN is required.');
+      stdout.writeln(
+        jsonEncode(
+          await client.passkeyCredentials(
+            device: args.first,
+            pin: pin,
+            deleteCredential: deleting ? args.last : null,
+          ),
+        ),
+      );
+      return;
+    }
     if (command == 'list') {
       if (args.isNotEmpty) throw ArgumentError('list takes no arguments');
       final controls = <dynamic>[];

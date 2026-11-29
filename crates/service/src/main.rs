@@ -1,5 +1,6 @@
 mod ai;
 mod events;
+mod passkey_request;
 mod paths;
 mod privileged;
 mod requests;
@@ -263,6 +264,10 @@ fn run() -> Result<(), String> {
     let _registration = bus
         .register_object(PATH, &info)
         .method_call(move |bus, _, _, _, method, args, invocation| {
+            if method == passkey_request::METHOD {
+                passkey_request::dispatch(&args, invocation);
+                return;
+            }
             let args = (0..args.n_children())
                 .map(|i| args.child_value(i).get::<String>().unwrap())
                 .collect::<Vec<_>>();
