@@ -19,8 +19,8 @@ BINARIES = ROOT / 'target/release'
 BUS = _smoke.BUS
 
 
-def call(method, *args):
-    return _smoke.gdbus_call(method, *args)
+def call(method, *args, ok=True):
+    return _smoke.gdbus_call(method, *args, ok=ok)
 
 
 def wait_for(predicate):
@@ -116,11 +116,7 @@ with tempfile.TemporaryDirectory(prefix='remya-power-api-') as directory:
         assert call('Set', auto_on, 'false')['saved']['threshold'] == 0
         saved = json.loads((config / 'remya/system/power.json').read_text())
         assert saved['threshold'] == 0 and saved['off_threshold'] == 0
-        try:
-            call('Set', auto_on, '101')
-            raise AssertionError('invalid threshold accepted')
-        except subprocess.CalledProcessError:
-            pass
+        call('Set', auto_on, '101', ok=False)
         result = call('Get', 'battery-history:' + json.dumps({'from': 0, 'to': int(time.time()) + 1}))
         assert result['observations'], result
         assert list((root / 'state/remya/core').glob('power.sqlite3'))

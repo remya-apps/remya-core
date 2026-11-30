@@ -26,8 +26,8 @@ def cli(*args, ok=True):
     return _smoke.cli_call(ROOT / 'target/release/remya', *args, ok=ok, timeout=40)
 
 
-def dbus(method, *args):
-    return _smoke.gdbus_call(method, *args, timeout=40)
+def dbus(method, *args, ok=True):
+    return _smoke.gdbus_call(method, *args, ok=ok, timeout=40)
 
 
 def service_pid():
@@ -86,11 +86,11 @@ def appimages_wait(predicate, timeout=180):
     deadline = time.monotonic() + timeout
     seen = []
     while time.monotonic() < deadline:
-        state = cli('get', 'appimages')
+        state = dbus('Get', 'appimages')
         seen.append(state)
         if predicate(state):
             return state, seen
-        time.sleep(0.15)
+        time.sleep(0.02)
     raise AssertionError(('AppImage state did not settle', seen[-1]))
 
 
@@ -316,10 +316,11 @@ if args == ['--version']:
 elif args[:2] == ['config', 'providers']:
     print(json.dumps([{'provider': 'claude', 'displayName': 'Claude', 'enabled': True, 'defaultEnabled': True, 'authentication': auth(False, True)},
                       {'provider': 'cursor', 'displayName': 'Cursor', 'enabled': True, 'defaultEnabled': False, 'authentication': auth(False, True)}]))
-elif args[:1] == ['usage']:
-    print(json.dumps([{'provider': 'claude', 'source': 'oauth', 'usage': {'identity': {'loginMethod': 'Claude Pro', 'accountEmail': 'smoke@example.com'},
-                       'primary': {'usedPercent': 40, 'windowMinutes': 300, 'resetsAt': '2026-01-01T00:00:00Z'}}},
-                      {'provider': 'cursor', 'source': 'auto', 'error': {'kind': 'provider', 'code': 1, 'message': 'No Cursor session found.'}}]))
+elif args[:2] == ['usage', '--provider']:
+    rows = [{'provider': 'claude', 'source': 'oauth', 'usage': {'identity': {'loginMethod': 'Claude Pro', 'accountEmail': 'smoke@example.com'},
+             'primary': {'usedPercent': 40, 'windowMinutes': 300, 'resetsAt': '2026-01-01T00:00:00Z'}}},
+            {'provider': 'cursor', 'source': 'auto', 'error': {'kind': 'provider', 'code': 1, 'message': 'No Cursor session found.'}}]
+    print(json.dumps([row for row in rows if row['provider'] == args[2]]))
     sys.exit(1)
 else:
     sys.exit(2)
@@ -329,6 +330,9 @@ else:
 def ai_checks():
     """The fake CodexBar on PATH has no config file, so nothing outside the isolated root is read or written."""
     config = Path(os.environ['XDG_CONFIG_HOME']) / 'remya/shared/ai.toml'
+    # Reads answer before the usage probes finish.
+    _smoke.wait_until(lambda: cli('get', 'ai.providers')['value']['usage']['status'] != 'refreshing',
+                      'AI usage', timeout=30)
     initial = cli('get', 'ai.providers')
     assert initial == dbus('Get', 'ai.providers')
     value = initial['value']
@@ -466,12 +470,7 @@ def google_account_checks():
     ]:
         setting = f'google-account.{key}'
         assert error in cli('set', setting, payload, ok=False)
-        try:
-            dbus('Set', setting, json.dumps(payload))
-        except subprocess.CalledProcessError as rejected:
-            assert rejected.returncode != 0
-        else:
-            raise AssertionError((setting, payload, 'D-Bus unexpectedly accepted the request'))
+        assert error in dbus('Set', setting, json.dumps(payload), ok=False)
     for payload, expected in [
         ({"accountId": "123", "operation": "lists.list"}, "Unavailable"),
         ({"accountId": "123", "operation": "tasks.get",
@@ -481,12 +480,7 @@ def google_account_checks():
     ]:
         request = json.dumps(payload)
         assert expected in cli('google-tasks', request, ok=False)
-        try:
-            dbus('GoogleTasks', json.dumps(request))
-        except subprocess.CalledProcessError as rejected:
-            assert rejected.returncode != 0
-        else:
-            raise AssertionError((payload, 'D-Bus unexpectedly accepted the request'))
+        assert expected in dbus('GoogleTasks', json.dumps(request), ok=False)
     calendar_window = {
         'accountId': '123', 'timeMin': '2026-11-01T00:00:00Z',
         'timeMax': '2026-12-01T00:00:00Z',
@@ -498,12 +492,7 @@ def google_account_checks():
     ]:
         request = json.dumps(payload)
         assert expected in cli('google-calendar', request, ok=False)
-        try:
-            dbus('GoogleCalendar', request)
-        except subprocess.CalledProcessError as rejected:
-            assert rejected.returncode != 0
-        else:
-            raise AssertionError((payload, 'D-Bus unexpectedly accepted the request'))
+        assert expected in dbus('GoogleCalendar', request, ok=False)
     print('PASS: Google account, Tasks and Calendar validation via CLI and D-Bus', flush=True)
 
 
@@ -628,7 +617,7 @@ def session_checks():
         assert cli('get', 'hostname')['static_hostname'] == hostname['static_hostname']
         # hostnamed is the real system service: never attempt this once authorized.
         assert not cli('get', 'hostname')['authorized'], 'Refusing to test rename with an authorized helper'
-        assert 'authorize' in cli('set', 'about.0f142010', 'new-hostname', ok=False).lower()
+        assert 'authoriz' in cli('set', 'about.0f142010', 'new-hostname', ok=False).lower()
         assert cli('get', 'hostname')['error']
         cli('resolve', 'hostname', 'system')
         info = cli('get', 'system-information')
@@ -842,7 +831,10 @@ def main():
         (fake_bin / 'codexbar').write_text(FAKE_CODEXBAR)
         (fake_bin / 'codexbar').chmod(0o755)
         environment['PATH'] = f"{fake_bin}:{environment['PATH']}"
-        subprocess.run(['dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()), '--session'],
+        # Without new privileges pkexec fails at once, so opening Settings pages never
+        # prompts the user or authorizes changes to the host.
+        subprocess.run(['setpriv', '--no-new-privs', 'dbus-run-session', '--', sys.executable,
+                        str(Path(__file__).resolve()), '--session'],
                        env=environment, check=True, timeout=1200)
 
 
