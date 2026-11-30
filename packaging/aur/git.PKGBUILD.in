@@ -1,0 +1,35 @@
+# Maintainer: Remy Huang <me@remya.top>
+pkgname=remya-core-git
+pkgdesc="Shared Remya daemon, updater and CLI (git)"
+@COMMON@
+makedepends=(
+  'clang'
+  'cmake'
+  'fvm'
+  'git'
+  'ninja'
+  'python'
+  'rust'
+)
+provides=('remya-core')
+conflicts=('remya-core' 'remya-core-bin')
+options+=('!lto')
+source=("git+${url}.git")
+sha256sums=('SKIP')
+_srcdir="remya-core"
+
+pkgver() {
+  cd "${srcdir}/remya-core"
+  local ver
+  ver=$(sed -n 's/^version:[[:space:]]*//p' packages/remya_client/pubspec.yaml | head -n1 | tr '-' '_')
+  printf "%s.r%s.g%s" "${ver}" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd "${srcdir}/remya-core"
+  fvm install
+  cargo build --locked --release -p remya_service -p remya_updates
+  (cd packages/remya_client && fvm dart pub get --enforce-lockfile)
+  (cd tool && fvm dart pub get --enforce-lockfile)
+  fvm dart compile exe tool/remya_cli.dart -o target/release/remya
+}
