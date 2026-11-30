@@ -4931,7 +4931,7 @@
       "id": "themes",
       "category": "appearance",
       "title": "Colors and themes",
-      "description": "Light and dark mode, accent color, Material palette, contrast and icon theme",
+      "description": "Light and dark mode, accent color, Material palette, contrast, app fonts and icon theme",
       "preview": "none",
       "availability": "available",
       "reason": "Core shares the Material theme across Remy'a apps. System theme mode and icon themes are applied separately.",
@@ -5015,6 +5015,35 @@
                 "Medium",
                 "High"
               ]
+            }
+          ]
+        },
+        {
+          "title": "Fonts",
+          "controls": [
+            {
+              "id": "typography.display-fonts",
+              "title": "Display fonts",
+              "type": "text",
+              "availability": "available",
+              "reason": "Applies to all Remy'a apps. Fonts are tried in order; a generic font covers what they lack.",
+              "value": "Inter"
+            },
+            {
+              "id": "typography.monospace-fonts",
+              "title": "Monospace fonts",
+              "type": "text",
+              "availability": "available",
+              "reason": "Applies to all Remy'a apps. Fonts are tried in order; a generic font covers what they lack.",
+              "value": "JetBrains Mono"
+            },
+            {
+              "id": "typography.emoji-fonts",
+              "title": "Emoji fonts",
+              "type": "text",
+              "availability": "available",
+              "reason": "Applies to all Remy'a apps. Fonts are tried in order; a generic font covers what they lack.",
+              "value": "Noto Color Emoji"
             }
           ]
         },

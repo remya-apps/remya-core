@@ -1,4 +1,4 @@
-//! Versioned shared Remya preference files with one table of string values.
+//! Versioned shared Remya preference files with one table of strings or font lists.
 use remya_appearance::SystemThemeMode;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
@@ -13,15 +13,21 @@ pub const FIRST_WEEKDAY: &str = "formats.first-weekday";
 pub const DATE_FORMAT: &str = "formats.date-format";
 pub const DATE_PATTERN: &str = "formats.date-pattern";
 
+pub const DISPLAY_FONTS: &str = "typography.display-fonts";
+pub const MONOSPACE_FONTS: &str = "typography.monospace-fonts";
+pub const EMOJI_FONTS: &str = "typography.emoji-fonts";
+
 #[derive(Clone, Copy)]
 enum Accepts {
     Choice(&'static [&'static str]),
     /// A Unicode LDML (UTS #35) date pattern, or "" when its format is not `custom`.
     Pattern,
+    /// Font families in order of preference, set as a JSON array; `[]` restores the default.
+    Families,
 }
-use Accepts::{Choice, Pattern};
+use Accepts::{Choice, Families, Pattern};
 
-/// `(setting id, table key, default, accepted values)`.
+/// `(setting id, table key, default as Set accepts it, accepted values)`.
 type Field = (&'static str, &'static str, &'static str, Accepts);
 
 pub struct Table {
@@ -92,6 +98,72 @@ pub const FORMATS: Table = Table {
         ("date_pattern", "date_format"),
     ],
 };
+
+/// Fonts shared by Remya apps. Each app appends the matching generic family.
+pub const TYPOGRAPHY: Table = Table {
+    name: "typography",
+    fields: &[
+        (
+            DISPLAY_FONTS,
+            "display_fonts",
+            r#"["Inter","Noto Sans CJK SC","Noto Sans CJK TC"]"#,
+            Families,
+        ),
+        (
+            MONOSPACE_FONTS,
+            "monospace_fonts",
+            r#"["JetBrains Mono","JetBrainsMono Nerd Font Mono"]"#,
+            Families,
+        ),
+        (
+            EMOJI_FONTS,
+            "emoji_fonts",
+            r#"["Noto Color Emoji"]"#,
+            Families,
+        ),
+    ],
+    custom: &[],
+};
+
+/// Tables published under their own name, each in `<name>.toml`.
+pub const PREFERENCES: [&Table; 2] = [&FORMATS, &TYPOGRAPHY];
+
+/// The change topic of a setting in [`PREFERENCES`].
+pub fn topic(id: &str) -> Option<&'static str> {
+    PREFERENCES
+        .iter()
+        .find_map(|table| table.field(id).map(|_| table.name))
+}
+
+const FAMILIES_MAX: usize = 8;
+const FAMILY_MAX_CHARS: usize = 128;
+
+/// Families need not be installed: a removed font only falls through to the next one.
+fn check_families(value: &Value) -> Result<Vec<String>, String> {
+    let families = value
+        .as_array()
+        .and_then(|list| {
+            list.iter()
+                .map(|family| Some(family.as_str()?.trim().to_owned()))
+                .collect::<Option<Vec<_>>>()
+        })
+        .ok_or("Use a list of font family names")?;
+    if families.len() > FAMILIES_MAX {
+        return Err(format!("Use at most {FAMILIES_MAX} font families"));
+    }
+    for (index, family) in families.iter().enumerate() {
+        if family.is_empty()
+            || family.chars().count() > FAMILY_MAX_CHARS
+            || family.chars().any(char::is_control)
+        {
+            return Err("Invalid font family name".into());
+        }
+        if families[..index].contains(family) {
+            return Err(format!("{family} is listed twice"));
+        }
+    }
+    Ok(families)
+}
 
 /// Date field letters of UTS #35 that every Remya formatter supports.
 const PATTERN_FIELDS: &str = "GyMLdcEahHkKmsSzZvQ";
@@ -166,6 +238,19 @@ impl Table {
         }
         let mut normalized = json!({"version": 1, name: {}});
         for &(_, field, default, accepts) in self.fields {
+            if let Families = accepts {
+                let families = match table.get(field) {
+                    Some(value) => check_families(value)
+                        .map_err(|error| format!("Invalid {name} {field}: {error}"))?,
+                    None => Vec::new(),
+                };
+                normalized[name][field] = if families.is_empty() {
+                    serde_json::from_str(default).expect("valid default families")
+                } else {
+                    json!(families)
+                };
+                continue;
+            }
             let selected = match table.get(field) {
                 Some(value) => value
                     .as_str()
@@ -192,11 +277,18 @@ impl Table {
 
     /// One field replaced in a valid `current` value; a pattern also selects `custom`.
     pub fn with(&self, current: Value, id: &str, value: &str) -> Result<Value, String> {
-        let field = self
-            .field(id)
+        let &(_, field, _, accepts) = self
+            .fields
+            .iter()
+            .find(|&&(setting, ..)| setting == id)
             .ok_or_else(|| format!("Unknown {} setting", self.name))?;
         let mut next = current;
-        next[self.name][field] = json!(value);
+        next[self.name][field] = match accepts {
+            Families => {
+                serde_json::from_str(value).map_err(|_| "Use a JSON array of font family names")?
+            }
+            _ => json!(value),
+        };
         if let Some(&(_, choice)) = self.custom.iter().find(|&&(pattern, _)| pattern == field) {
             next[self.name][choice] = json!("custom");
         }
@@ -244,14 +336,22 @@ impl SharedFile {
         }
     }
 
-    pub fn formats(path: PathBuf) -> Self {
+    pub fn new(table: &'static Table, path: PathBuf) -> Self {
         Self {
-            table: &FORMATS,
+            table,
             path,
             initial: None,
-            value: FORMATS.defaults(),
+            value: table.defaults(),
             error: None,
         }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.table.name
+    }
+
+    pub fn owns(&self, id: &str) -> bool {
+        self.table.field(id).is_some()
     }
 
     pub fn read(&self) -> Result<Value, String> {
@@ -383,10 +483,55 @@ mod tests {
     }
 
     #[test]
+    fn typography_takes_ordered_families_and_restores_defaults() {
+        let defaults = TYPOGRAPHY.defaults();
+        assert_eq!(
+            defaults["typography"],
+            json!({
+                "display_fonts": ["Inter", "Noto Sans CJK SC", "Noto Sans CJK TC"],
+                "monospace_fonts": ["JetBrains Mono", "JetBrainsMono Nerd Font Mono"],
+                "emoji_fonts": ["Noto Color Emoji"],
+            })
+        );
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("typography.toml");
+        let mut file = SharedFile::new(&TYPOGRAPHY, path.clone());
+        let saved = file
+            .set(DISPLAY_FONTS, r#"[" Maple Mono ","霞鹜文楷"]"#)
+            .unwrap();
+        assert_eq!(
+            saved["typography"]["display_fonts"],
+            json!(["Maple Mono", "霞鹜文楷"])
+        );
+        assert_eq!(
+            SharedFile::new(&TYPOGRAPHY, path.clone()).read().unwrap(),
+            saved
+        );
+        let nine = json!((0..9).map(|i| i.to_string()).collect::<Vec<_>>()).to_string();
+        for value in [
+            "Inter",
+            r#""Inter""#,
+            r#"[1]"#,
+            r#"[" "]"#,
+            r#"["a","a "]"#,
+            r#"["a\u0007b"]"#,
+            &nine,
+            &json!(["x".repeat(129)]).to_string(),
+        ] {
+            let error = file.set(DISPLAY_FONTS, value).unwrap_err();
+            assert!(error.starts_with("InvalidArgument:"), "{value}");
+        }
+        assert_eq!(file.set(DISPLAY_FONTS, "[]").unwrap(), defaults);
+        std::fs::write(&path, "version = 1\n[typography]\nemoji_fonts = \"x\"\n").unwrap();
+        assert!(file.refresh().is_err());
+        assert_eq!(file.value, defaults);
+    }
+
+    #[test]
     fn shared_formats_read_without_creating_a_file_and_keep_the_last_valid_value() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("formats.toml");
-        let mut formats = SharedFile::formats(path.clone());
+        let mut formats = SharedFile::new(&FORMATS, path.clone());
         assert_eq!(formats.read().unwrap(), FORMATS.defaults());
         assert!(!path.exists());
         let saved = formats.set(FIRST_WEEKDAY, "sunday").unwrap();

@@ -9,6 +9,7 @@ import 'choices.dart';
 import 'navigation.dart';
 import 'scaffold.dart';
 import 'surfaces.dart';
+import 'typography_settings.dart';
 
 const remyaMaterialThemePageId = 'material-theme';
 
@@ -22,7 +23,7 @@ RemyaSettingsPage remyaMaterialThemePage({SettingsClient? client}) =>
       builder: (_) => RemyaMaterialThemeSettings(client: client),
     );
 
-/// Edits the theme in Core from any Remya settings window.
+/// Edits the theme and fonts in Core from any Remya settings window.
 class RemyaMaterialThemeSettings extends StatefulWidget {
   const RemyaMaterialThemeSettings({super.key, this.client});
 
@@ -249,6 +250,7 @@ class _RemyaMaterialThemeSettingsState
                 'Could not sample the background. The last color is kept. $error',
             actionLabel: null,
           ),
+        RemyaTypographySettings(client: _client),
       ],
     );
   }

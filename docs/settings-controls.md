@@ -23,6 +23,7 @@ unless `remya_ui` already provides the component.
 | a continuous value (brightness, opacity, gain) | `SettingsSlider` | Writes once on release and keeps the released value until it reads back. Use `onPreview` for live feedback while dragging (a value label, a preview, or live hardware like brightness). Wrap in a `SizedBox` for a fixed row width. |
 | an action on the row (Change, Connect, Pin, View) | `SettingsButton` | See variants below. |
 | a value that opens a picker or dialog (time, lists, location) | `SettingsButton` (tonal) showing the current value | Optional leading icon, e.g. `Icons.schedule_rounded` for time. |
+| a font family | `SettingsButton` showing it + `showRemyaFontPicker` | Fonts of Remya apps themselves come from `RemyaFonts`, not a per-app setting. |
 | navigation to a subpage or external page | `SettingsLinkRow` | Chevron, or `external: true` for an open-in-new icon. |
 
 Never use Material `SegmentedButton`, `DropdownButton`, `DropdownButtonFormField`,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ class _Core extends SettingsClient {
   String source = 'custom';
   String styleVariant = 'tonal_spot';
   MaterialContrast contrast = .standard;
+  TypographyConfig typography = const TypographyConfig();
   bool reject = false;
   final writes = <List<String>>[];
 
@@ -26,6 +28,14 @@ class _Core extends SettingsClient {
     if (method == 'Set') {
       writes.add(arguments);
       if (reject) throw StateError('Cannot write preferences');
+      if (typographySettingIds.contains(arguments.first)) {
+        final families = (jsonDecode(arguments.last) as List).cast<String>();
+        final table = typography.toMap()['typography'] as Map;
+        table['${arguments.first.split('.').last.split('-').first}_fonts'] =
+            families;
+        typography = .fromMap({'version': 1, 'typography': table});
+        return typography.toMap();
+      }
       switch (arguments.first) {
         case materialThemeModeSettingId:
           mode = arguments.last;
@@ -46,6 +56,7 @@ class _Core extends SettingsClient {
     if (arguments.singleOrNull == 'accent') {
       return _accent;
     }
+    if (arguments.singleOrNull == 'typography') return typography.toMap();
     return _theme;
   }
 
@@ -239,4 +250,116 @@ void main() {
       );
     },
   );
+
+  testWidgets('font lists save every change and reset to the defaults', (
+    tester,
+  ) async {
+    final core = _Core();
+    addTearDown(core.updates.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: const RemyaTheme().theme(.light),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RemyaMaterialThemeSettings(client: core),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Inter, Noto Sans CJK SC, Noto Sans CJK TC'), findsOne);
+
+    final control = find.byKey(
+      const ValueKey('control-$displayFontsSettingId'),
+    );
+    await tester.ensureVisible(control);
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    Finder action(String family, String tooltip) => find.descendant(
+      of: find.byKey(ValueKey('family-$family')),
+      matching: find.byTooltip(tooltip),
+    );
+    FilledButton addButton() => tester.widget(
+      find.descendant(
+        of: find.byKey(const ValueKey('add-font')),
+        matching: find.byType(FilledButton),
+      ),
+    );
+    expect(action('Inter', 'Move up'), findsNothing);
+    await tester.tap(action('Noto Sans CJK SC', 'Move up'));
+    await tester.pumpAndSettle();
+    expect(core.typography.display, [
+      'Noto Sans CJK SC',
+      'Inter',
+      'Noto Sans CJK TC',
+    ]);
+    for (final family in ['Inter', 'Noto Sans CJK TC']) {
+      await tester.tap(action(family, 'Remove'));
+      await tester.pumpAndSettle();
+    }
+    expect(core.typography.display, ['Noto Sans CJK SC']);
+    // The last family stays: an empty list means the default.
+    await tester.tap(action('Noto Sans CJK SC', 'Remove'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(core.typography.display, ['Noto Sans CJK SC']);
+
+    core.reject = true;
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not save the fonts'), findsOne);
+    expect(core.typography.display, ['Noto Sans CJK SC']);
+    core.reject = false;
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(core.writes.last, [displayFontsSettingId, '[]']);
+    expect(core.typography, const TypographyConfig());
+    expect(addButton().onPressed, isNotNull);
+
+    core.typography = const TypographyConfig(
+      display: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
+    );
+    core.updates.add((topic: 'typography', value: core.typography.toMap()));
+    await tester.pumpAndSettle();
+    expect(addButton().onPressed, isNull);
+  });
+
+  testWidgets('shared fonts reach theme text, code, emoji and not icons', (
+    tester,
+  ) async {
+    const theme = RemyaTheme(
+      typography: TypographyConfig(
+        display: ['Serifa'],
+        monospace: ['Mono'],
+        emoji: ['Emo'],
+      ),
+    );
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme.theme(.light),
+        home: Builder(
+          builder: (value) {
+            context = value;
+            return const Icon(Icons.abc);
+          },
+        ),
+      ),
+    );
+    final body = Theme.of(context).textTheme.bodyMedium!;
+    expect(body.fontFamily, 'Serifa');
+    expect(body.fontFamilyFallback, ['sans-serif', 'Emo', 'emoji']);
+    final fonts = RemyaFonts.of(context);
+    expect(fonts.monospace.fontFamily, 'Mono');
+    expect(fonts.monospace.fontFamilyFallback, [
+      'monospace',
+      'Serifa',
+      'sans-serif',
+      'Emo',
+      'emoji',
+    ]);
+    expect(fonts.emoji.fontFamily, 'Emo');
+    expect(fonts.emoji.fontFamilyFallback!.first, 'emoji');
+    final icon = tester.widget<RichText>(find.byType(RichText)).text.style!;
+    expect(icon.fontFamily, 'MaterialIcons');
+  });
 }

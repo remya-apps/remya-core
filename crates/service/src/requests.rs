@@ -2,7 +2,7 @@
 use crate::{
     ai, passkey_request,
     paths::Roots,
-    shared_tables::{FORMATS, SharedFile},
+    shared_tables::{PREFERENCES, SharedFile},
     state::State,
 };
 use remya_applications as applications;
@@ -20,7 +20,7 @@ const GOOGLE_AVATAR_SYNC: &str = "google-account.avatar-sync";
 const GOOGLE_CANCEL: &str = "google-account.cancel";
 const GOOGLE_DISCONNECT: &str = "google-account.disconnect";
 
-const FORMATS_REASON: &str = "Applies to all Remy'a apps.";
+const SHARED_REASON: &str = "Applies to all Remy'a apps.";
 
 pub fn is_google_account_write(id: &str) -> bool {
     [
@@ -37,7 +37,8 @@ pub struct Requests {
     pub ai: Arc<ai::Ai>,
     pub google_account: Arc<remya_google_account::Account>,
     pub theme: Arc<Mutex<SharedFile>>,
-    pub formats: Arc<Mutex<SharedFile>>,
+    /// One file for each of [`PREFERENCES`].
+    pub shared: Arc<[Mutex<SharedFile>]>,
     pub background: Arc<Mutex<BackgroundManager<RealDesktop>>>,
     pub apps: Arc<Mutex<remya_app_preferences::Store>>,
     pub software_dimming: Arc<Mutex<SoftwareDimming>>,
@@ -76,9 +77,12 @@ impl Requests {
             theme: Arc::new(Mutex::new(SharedFile::theme(
                 roots.shared.join("theme.toml"),
             ))),
-            formats: Arc::new(Mutex::new(SharedFile::formats(
-                roots.shared.join("formats.toml"),
-            ))),
+            shared: PREFERENCES
+                .map(|table| {
+                    let path = roots.shared.join(format!("{}.toml", table.name));
+                    Mutex::new(SharedFile::new(table, path))
+                })
+                .into(),
             background: Arc::new(Mutex::new(background)),
             ai: Arc::new(ai::Ai::new(
                 roots.shared.join("ai.toml"),
@@ -125,13 +129,16 @@ impl Requests {
                 _ => None,
             };
         }
-        if FORMATS.field(key).is_some() {
-            let mut formats = self.formats.lock().unwrap();
-            return match method {
-                "Get" => Some(formats.setting(key, &FORMATS_REASON.into())),
-                "Set" => Some(formats.set(key, &args[1])),
-                _ => None,
-            };
+        for file in self.shared.iter() {
+            let mut file = file.lock().unwrap();
+            match method {
+                "Get" if file.name() == key => return Some(file.read()),
+                "Get" if file.owns(key) => {
+                    return Some(file.setting(key, &SHARED_REASON.into()));
+                }
+                "Set" if file.owns(key) => return Some(file.set(key, &args[1])),
+                _ => {}
+            }
         }
         if ["Get", "Set", "Replace"].contains(&method) && self.is_app_setting(key) {
             let mut apps = self.apps.lock().unwrap();
@@ -181,7 +188,6 @@ impl Requests {
                     Some(Ok(self.kiosk.lock().unwrap().read_setting(key)))
                 }
                 "theme" => Some(self.theme.lock().unwrap().read()),
-                "formats" => Some(self.formats.lock().unwrap().read()),
                 "accent" => Some(Ok(self.background.lock().unwrap().accent_state())),
                 "installed-apps" => Some(applications::read()),
                 _ if key.starts_with("installed-apps:") => Some(applications::search(&key[15..])),

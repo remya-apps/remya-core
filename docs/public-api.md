@@ -136,6 +136,9 @@ Available system and shared preferences are writable through both interfaces; Sy
 | `formats.date-format` | `system`, `iso` (`2026-11-29`), `dmy` (`29/11/2026`), `mdy` (`11/29/2026`), `custom` for Remya apps |
 | `formats.date-pattern` | UTS #35 date pattern such as `yyyy-MM-dd EEE`; also selects `custom` |
 | `date-time.6422d209` | JSON object with `local_time` and `timezone` |
+| `typography.display-fonts` | JSON array of font families in order of preference for Remya apps; `[]` restores the default |
+| `typography.monospace-fonts` | Same, for code and fixed-width values |
+| `typography.emoji-fonts` | Same, for emoji |
 | Display settings | See [Display](#display) |
 
 The remaining catalog controls remain queryable disabled previews. Calling `Set`
@@ -184,6 +187,7 @@ appearance operations emit `Changed("appearance", json)`.
 
 `Changed("theme", json)` publishes successfully committed effective themes.
 `Changed("formats", json)` publishes shared time and date formats after writes and external file changes.
+`Changed("typography", json)` publishes shared fonts the same way.
 `Changed("date-time", json)` publishes date/time readback, conflicts, and feature errors; `watch all` includes it.
 `Changed("night-light", json)` publishes Night light state after writes, reconciliation and detected changes; `watch all` includes it.
 `Changed("display", json)` publishes display state after writes, confirmation expiry, reconciliation, and Hyprland output events; `watch all` includes it.
@@ -388,6 +392,27 @@ remya set formats.time-format 24h
 remya set formats.date-pattern "yyyy-MM-dd EEE"
 remya set formats.first-weekday monday
 remya set formats.date-format iso
+```
+
+### Shared fonts
+
+`Get typography` returns `{"version":1,"typography":{"display_fonts":[…],"monospace_fonts":[…],"emoji_fonts":[…]}}`
+from `shared/typography.toml`, with the same ownership, atomic writes, external
+change detection and error handling as shared formats. Each list holds at most 8
+distinct family names of at most 128 characters. An empty or missing list means
+the default: Inter with Noto Sans CJK, JetBrains Mono, and Noto Color Emoji.
+Families need not be installed. Apps append the generic `sans-serif`, `monospace`
+or `emoji` family, so no font package is required. Icon fonts are not affected.
+
+In Dart, `TypographyConfig` parses the value. `SettingsThemeController` in
+`remya_ui` follows it, `RemyaTheme` uses the display list as the theme font, and
+`RemyaFonts.of(context)` provides the `monospace` and `emoji` text styles. The
+shared Material theme page includes the editor.
+
+```sh
+remya get typography
+remya set typography.display-fonts '["Noto Sans", "Noto Sans CJK SC"]'
+remya set typography.display-fonts '[]'
 ```
 
 Keyboard layouts are `input` options (see

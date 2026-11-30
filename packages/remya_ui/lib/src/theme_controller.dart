@@ -40,6 +40,17 @@ class SettingsThemeController extends ChangeNotifier {
         : null;
   }
 
+  /// A missing file keeps the default fonts.
+  Future<TypographyConfig> _readTypography(File? themeFile) async {
+    if (_client case final client?) {
+      return .fromMap(await client.call('Get', ['typography']));
+    }
+    final file = File('${themeFile!.parent.path}/typography.toml');
+    return await file.exists()
+        ? .parse(await file.readAsString())
+        : const TypographyConfig();
+  }
+
   /// Starts watching theme changes and polling for updates; idempotent.
   Future<void> start() {
     if (_disposed) return Future<void>.value();
@@ -55,7 +66,8 @@ class SettingsThemeController extends ChangeNotifier {
             if (change.topic == 'theme') {
               ThemeConfig.fromMap(change.value);
               unawaited(reload());
-            } else if (change.topic == 'accent') {
+            } else if (change.topic == 'accent' ||
+                change.topic == 'typography') {
               unawaited(reload());
             } else if (change.topic == 'error') {
               error =
@@ -115,12 +127,22 @@ class SettingsThemeController extends ChangeNotifier {
         if (config != null) {
           config = config.withSeed(await _readSeed(file));
           if (_disposed || _dirty) continue;
-          final content = config.toJson();
+          // Unreadable fonts keep the last valid ones without blocking colors.
+          var typography = theme.typography;
+          Object? fontsFailure;
+          try {
+            typography = await _readTypography(file);
+          } catch (failure) {
+            fontsFailure = failure;
+          }
+          if (_disposed || _dirty) continue;
+          final content = '${config.toJson()}${typography.toJson()}';
           if (content != _content) {
-            theme = RemyaTheme.fromConfig(config);
+            theme = RemyaTheme.fromConfig(config, typography: typography);
             _content = content;
             changed = true;
           }
+          if (fontsFailure != null) throw fontsFailure;
         }
         error = null;
       } catch (failure) {

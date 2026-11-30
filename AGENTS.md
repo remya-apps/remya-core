@@ -6,7 +6,7 @@
 - Remya Image Resizer (`remya-image-resizer`) is a standalone application outside the Remya suite. Include it in development or release work only when explicitly requested.
 - Settings are split into three tiers:
   - **System** settings (display, input, network, sound, power, appearance, printers, updates, …) are implemented by the feature crates in `crates/` and stored under `remya/system/`.
-  - **Shared** Remya settings (Remya Material theme, wallpaper accent, AI providers) are stored under `remya/shared/`.
+  - **Shared** Remya settings (Remya Material theme, app fonts, wallpaper accent, AI providers) are stored under `remya/shared/`.
   - **App** preferences are declared by each application in a registration file (`remya/apps/<id>.json`) and stored by the generic app-preferences store under `remya/<config>/settings.toml`. remyad must not contain code specific to one application's preferences; add application keys to that application's registration instead.
 - Host settings remain unavailable previews unless an integration is explicitly implemented and verified. Keep the integration permissions documented in each feature document under `docs/`; do not activate unrelated previews or modify unrelated desktop settings.
 - Maintain the settings catalog (`assets/catalog.json`) and its schema alongside the backend. `availability` and `reason` are the only implementation tracker; record verification evidence in the owning feature document before marking a feature available.

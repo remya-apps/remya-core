@@ -211,7 +211,7 @@ fn run() -> Result<(), String> {
     let (avatar_changed, avatar_changes) = std::sync::mpsc::sync_channel(1);
     let requests = initial.requests.clone();
     let apps = requests.apps.clone();
-    let formats = requests.formats.clone();
+    let shared = requests.shared.clone();
     let appimages = initial.appimages.clone();
     let storage = initial.storage.clone();
     let bluetooth = initial.bluetooth.clone();
@@ -303,10 +303,8 @@ fn run() -> Result<(), String> {
                                         .starts_with(remya_display::software_dimming::OUTPUT_PREFIX)
                                     {
                                         remya_display::software_dimming::TOPIC
-                                    } else if shared_tables::FORMATS.field(&args[0]).is_some() {
-                                        shared_tables::FORMATS.name
                                     } else {
-                                        &args[0]
+                                        shared_tables::topic(&args[0]).unwrap_or(&args[0])
                                     };
                                     signal(&bus, topic, &value);
                                 }
@@ -521,14 +519,14 @@ fn run() -> Result<(), String> {
         let bus = poll_bus.clone();
         if ticks.is_multiple_of(30) {
             let apps = apps.clone();
-            let formats = formats.clone();
+            let shared = shared.clone();
             std::thread::spawn(move || {
                 apps.lock().unwrap().rescan();
-                {
-                    let mut formats = formats.lock().unwrap();
-                    let error = formats.error.clone();
-                    match formats.refresh() {
-                        Ok(true) => signal(&bus, "formats", &formats.value),
+                for file in shared.iter() {
+                    let mut file = file.lock().unwrap();
+                    let error = file.error.clone();
+                    match file.refresh() {
+                        Ok(true) => signal(&bus, file.name(), &file.value),
                         Err(message) if Some(&message) != error.as_ref() => {
                             signal(&bus, "error", &serde_json::json!({"message": message}));
                         }

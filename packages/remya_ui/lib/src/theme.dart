@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:remya_client/settings_contract.dart';
 
+import 'fonts.dart';
+
 export 'package:remya_client/settings_contract.dart' show MaterialContrast;
 
 extension MaterialStyleKey on DynamicSchemeVariant {
@@ -11,13 +13,14 @@ extension MaterialStyleKey on DynamicSchemeVariant {
   );
 }
 
-/// The shared Material color scheme used by Remya applications.
+/// The shared Material color scheme and fonts used by Remya applications.
 class RemyaTheme {
   const RemyaTheme({
     this.styleVariant = .tonalSpot,
     this.mode = .light,
     this.contrast = .standard,
     this.seedColor = defaultSeed,
+    this.typography = const TypographyConfig(),
   });
 
   static const defaultSeed = Color(0xFF8054C9);
@@ -34,6 +37,7 @@ class RemyaTheme {
   final ThemeMode mode;
   final MaterialContrast contrast;
   final Color seedColor;
+  final TypographyConfig typography;
 
   factory RemyaTheme.parse(String content) =>
       .fromConfig(ThemeConfig.parse(content));
@@ -41,16 +45,21 @@ class RemyaTheme {
   factory RemyaTheme.fromMap(Map<String, dynamic> map) =>
       .fromConfig(ThemeConfig.fromMap(map));
 
-  factory RemyaTheme.fromConfig(ThemeConfig config) => .new(
+  factory RemyaTheme.fromConfig(
+    ThemeConfig config, {
+    TypographyConfig typography = const TypographyConfig(),
+  }) => .new(
     styleVariant: DynamicSchemeVariant.values.singleWhere(
       (value) => value.configKey == config.styleVariant,
     ),
     mode: config.mode == 'dark' ? .dark : .light,
     contrast: config.contrast,
     seedColor: seedFromHex(config.seedColor),
+    typography: typography,
   );
 
   ThemeData theme(Brightness brightness) {
+    final fonts = RemyaFonts(typography);
     final colors = ColorScheme.fromSeed(
       seedColor: seedColor,
       brightness: brightness,
@@ -125,11 +134,9 @@ class RemyaTheme {
           border: OutlineInputBorder(borderRadius: .all(.circular(14))),
         ),
       ),
-      fontFamilyFallback: const [
-        'Noto Sans CJK SC',
-        'Noto Sans CJK TC',
-        'sans-serif',
-      ],
+      fontFamily: fonts.display.first,
+      fontFamilyFallback: fonts.display.sublist(1),
+      extensions: [fonts],
     );
   }
 }

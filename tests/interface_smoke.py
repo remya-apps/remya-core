@@ -439,6 +439,14 @@ def theme_checks():
     assert custom['date_format'] == 'custom' and custom['date_pattern'] == "yyyy-MM-dd 'W'"
     assert 'InvalidArgument' in cli('set', 'formats.time-pattern', 'HH:mm T', ok=False)
     assert cli('get', 'formats') == dbus('Get', 'formats')
+    typography = cli('get', 'typography')
+    assert typography == dbus('Get', 'typography')
+    fonts = '["Maple Mono", "霞鹜文楷"]'
+    saved = cli('set', 'typography.display-fonts', fonts)
+    assert saved['typography']['display_fonts'] == json.loads(fonts)
+    assert dbus('Get', 'typography.display-fonts')['value'] == json.loads(fonts)
+    assert 'InvalidArgument' in cli('set', 'typography.emoji-fonts', 'Noto Color Emoji', ok=False)
+    assert dbus('Set', 'typography.display-fonts', '[]') == typography
 
 def theme_session():
     service = subprocess.Popen([str(ROOT / 'target/release/remyad')])

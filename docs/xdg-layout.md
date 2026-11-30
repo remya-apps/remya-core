@@ -19,7 +19,8 @@ System filenames remain `display.toml`, `night-light.toml`, `input.toml`,
 `appimages.toml`, `updates.json`, and the user-selected `avatar.png`.
 Shared files are `theme.toml` (version and `[theme]`, see
 `config/shared/theme.example.toml`), `formats.toml` (version and `[formats]`, time and
-date formats for Remya apps, created on first write), `accent.toml` (wallpaper accent), and `ai.toml`
+date formats for Remya apps, created on first write), `typography.toml` (version and
+`[typography]`, font lists for Remya apps, created on first write), `accent.toml` (wallpaper accent), and `ai.toml`
 (custom AI endpoints, no application-specific preference table).
 
 `google-oauth-client.json` is the optional Google Desktop OAuth client
