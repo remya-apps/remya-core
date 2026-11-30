@@ -1029,7 +1029,8 @@ An administrator can install the separate login session explicitly. See
 `api_version`, `available`, nullable `error` and live `system`.
 `system` contains nullable `default_output`/`default_input`, `devices` and `streams`.
 Devices have stable `name`, current `index`, `description`, `direction` (`output` or
-`input`), `rate`, `channels`, `state` and `preferences`. Stream records have current
+`input`), `kind` (`speaker`, `headphones`, `headset`, `display` or `unknown`, from the
+form factor and the active port), `rate`, `channels`, `state` and `preferences`. Stream records have current
 `index`, nullable `client`, `name`, `application`, `direction`, `device`,
 `has_volume`, `volume_writable` and `preferences`. Preferences contain raw
 PulseAudio channel volumes (`65536` is 100%) and `muted`.

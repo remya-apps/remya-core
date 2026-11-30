@@ -1,8 +1,9 @@
-use super::{Backend, Device, DevicePrefs, Direction, Snapshot, Stream};
+use super::{Backend, Device, DeviceKind, DevicePrefs, Direction, Snapshot, Stream};
 use libpulse_binding as pulse;
 use pulse::{
     callbacks::ListResult,
     context::{Context, FlagSet, State, subscribe::InterestMaskSet},
+    def::DevicePortType,
     mainloop::standard::{IterateResult, Mainloop},
     operation::Operation,
     volume::{ChannelVolumes, Volume},
@@ -13,6 +14,34 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+/// The form factor names wearables and TVs even behind a generic port; the
+/// active port follows jacks that switch one device between speaker and headphones.
+fn device_kind(port: Option<DevicePortType>, form_factor: Option<&str>) -> DeviceKind {
+    match form_factor {
+        Some("headset" | "hands-free") => return DeviceKind::Headset,
+        Some("headphone") => return DeviceKind::Headphones,
+        Some("tv") => return DeviceKind::Display,
+        _ => {}
+    }
+    match port {
+        Some(DevicePortType::Headphones) => DeviceKind::Headphones,
+        Some(DevicePortType::Headset | DevicePortType::Handsfree) => DeviceKind::Headset,
+        Some(DevicePortType::HDMI | DevicePortType::TV) => DeviceKind::Display,
+        Some(
+            DevicePortType::Speaker
+            | DevicePortType::Line
+            | DevicePortType::SPDIF
+            | DevicePortType::Portable
+            | DevicePortType::HiFi
+            | DevicePortType::Car,
+        ) => DeviceKind::Speaker,
+        _ => match form_factor {
+            Some("internal" | "speaker" | "hifi" | "car" | "portable") => DeviceKind::Speaker,
+            _ => DeviceKind::Unknown,
+        },
+    }
+}
 
 pub struct RealPulse;
 struct Connection {
@@ -173,6 +202,10 @@ impl Backend for RealPulse {
                                 .as_ref()
                                 .map_or_else(|| name.to_string(), |s| s.to_string()),
                             direction: Direction::Output,
+                            kind: device_kind(
+                                s.active_port.as_ref().map(|port| port.r#type),
+                                s.proplist.get_str("device.form_factor").as_deref(),
+                            ),
                             preferences: prefs(&s.volume, s.mute),
                             rate: s.sample_spec.rate,
                             channels: s.sample_spec.channels,
@@ -200,6 +233,10 @@ impl Backend for RealPulse {
                                 .as_ref()
                                 .map_or_else(|| name.to_string(), |s| s.to_string()),
                             direction: Direction::Input,
+                            kind: device_kind(
+                                s.active_port.as_ref().map(|port| port.r#type),
+                                s.proplist.get_str("device.form_factor").as_deref(),
+                            ),
                             preferences: prefs(&s.volume, s.mute),
                             rate: s.sample_spec.rate,
                             channels: s.sample_spec.channels,
@@ -384,5 +421,30 @@ impl Backend for RealPulse {
             ),
         };
         c.success(op, result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_kind_prefers_wearable_form_factors_then_the_active_port() {
+        use DeviceKind::*;
+        for (port, form_factor, kind) in [
+            (
+                Some(DevicePortType::Headphones),
+                Some("internal"),
+                Headphones,
+            ),
+            (Some(DevicePortType::Speaker), Some("internal"), Speaker),
+            (Some(DevicePortType::Headset), Some("headset"), Headset),
+            (Some(DevicePortType::Analog), Some("headphone"), Headphones),
+            (Some(DevicePortType::HDMI), None, Display),
+            (Some(DevicePortType::Bluetooth), Some("portable"), Speaker),
+            (None, None, Unknown),
+        ] {
+            assert_eq!(device_kind(port, form_factor), kind);
+        }
     }
 }

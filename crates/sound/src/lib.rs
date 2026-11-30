@@ -34,12 +34,24 @@ pub struct DevicePrefs {
     pub channels: Vec<u32>,
     pub muted: bool,
 }
+/// What a device physically is, for icons and labels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceKind {
+    Speaker,
+    Headphones,
+    Headset,
+    Display,
+    #[default]
+    Unknown,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Device {
     pub name: String,
     pub index: u32,
     pub description: String,
     pub direction: Direction,
+    pub kind: DeviceKind,
     pub preferences: DevicePrefs,
     pub rate: u32,
     pub channels: u8,
@@ -418,6 +430,7 @@ mod tests {
                     index: 1,
                     description: "Speakers".into(),
                     direction: Direction::Output,
+                    kind: DeviceKind::Speaker,
                     preferences: DevicePrefs {
                         channels: vec![65536, 32768],
                         muted: false,
@@ -431,6 +444,7 @@ mod tests {
                     index: 2,
                     description: "Microphone".into(),
                     direction: Direction::Input,
+                    kind: DeviceKind::Unknown,
                     preferences: DevicePrefs {
                         channels: vec![65536],
                         muted: false,
