@@ -3,7 +3,7 @@
 Shared backend for the Remya applications on Hyprland/Linux: [Settings](https://github.com/remyhuang03/remya-settings), [Bar](https://github.com/remyhuang03/remya-bar), [Launcher](https://github.com/remyhuang03/remya-launcher) and [Screen Capture](https://github.com/remyhuang03/remya-screen-capture). Each application depends only on Remya Core, so any one of them can be installed on its own.
 
 > [!CAUTION]
-> This is a beta release for Arch Linux on Hyprland. Interfaces can change between releases.
+> This is a beta release for Hyprland on Arch Linux and NixOS. Interfaces can change between releases.
 
 ## Contents
 
@@ -25,10 +25,11 @@ A system feature becomes managed after an explicit Manage call (including when i
 
 ## Installation
 
-Install Remya Core before installing any Remya application. Core provides the
-`top.remya.Core1` session D-Bus API and the `top.remya.core.service` user unit.
+Core provides the `top.remya.Core1` session D-Bus API and the
+`top.remya.core.service` user unit. On Arch Linux, install Core before the
+other Remya applications.
 
-### Arch User Repository
+### Arch Linux (AUR)
 
 Choose `remya-core` to build from source or `remya-core-bin` for the prebuilt
 x86_64 package. For example:
@@ -40,14 +41,27 @@ paru -S remya-core-bin
 The AUR packages include the privileged system updater and its polkit rule.
 See [System updates](docs/updates.md#system-setup) for details.
 
-### Linux x86_64 release archive
+### NixOS (x86_64)
+
+To install Core on its own, add the release as a flake input. Include
+`inputs.remya-core.nixosModules.default` in your NixOS module list and rebuild.
+
+```nix
+inputs.remya-core.url = "tarball+https://github.com/remyhuang03/remya-core/releases/download/v0.3.0/remya-core-0.3.0-nix-x86_64.tar.gz";
+```
+
+The module installs the CLI, user service and D-Bus activation. Each Remya
+app’s NixOS module already includes its matching Core package. Use NixOS for
+system updates.
+
+### Arch Linux (manual release archive)
 
 Download the archive and `SHA256SUMS` from [GitHub Releases](https://github.com/remyhuang03/remya-core/releases):
 
 ```bash
 sha256sum -c SHA256SUMS
-tar --zstd -xf remya_core-0.2.0-linux-x86_64.tar.zst
-cd remya_core-0.2.0-linux-x86_64
+tar --zstd -xf remya_core-0.3.0-linux-x86_64.tar.zst
+cd remya_core-0.3.0-linux-x86_64
 python tool/install.py
 ```
 
