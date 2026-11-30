@@ -35,11 +35,13 @@ const appImagesCheckSettingId = 'appimages.check';
 const appImagesUpdateSettingId = 'appimages.update';
 const appImagesCancelSettingId = 'appimages.cancel';
 const appImagesSourceSettingId = 'appimages.source';
+const appImagesReleaseFilterSettingId = 'appimages.release-filter';
 const appImagesIntegrateSettingId = 'appimages.integrate';
 const appImagesOpenSettingId = 'appimages.open';
 const appImagesUninstallSettingId = 'appimages.uninstall';
 const appImagesAutoCheckSettingId = 'appimages.auto-check';
 const appImagesAutoUpdateSettingId = 'appimages.auto-update';
+const appImagesGithubCliSettingId = 'appimages.github-cli';
 
 extension AppImagesClient on SettingsClient {
   Future<Map<String, dynamic>> readAppImages() => call('Get', ['appimages']);
@@ -50,6 +52,18 @@ extension AppImagesClient on SettingsClient {
   ) => call('Set', [
     appImagesSourceSettingId,
     jsonEncode({'id': id, 'source': source, 'updates': updates}),
+  ]);
+  Future<Map<String, dynamic>> setAppImageReleaseFilter(
+    String id,
+    bool? prereleases,
+    String? versionPattern,
+  ) => call('Set', [
+    appImagesReleaseFilterSettingId,
+    jsonEncode({
+      'id': id,
+      'prereleases': prereleases,
+      'version_pattern': versionPattern,
+    }),
   ]);
 }
 

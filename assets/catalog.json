@@ -6024,6 +6024,14 @@
               "value": ""
             },
             {
+              "id": "appimages.release-filter",
+              "title": "Accepted versions",
+              "type": "text",
+              "availability": "available",
+              "reason": "Manages AppImages in one folder through the Rust service; reads images without executing them and verifies downloads before replacing a file.",
+              "value": ""
+            },
+            {
               "id": "appimages.auto-check",
               "title": "Check automatically",
               "type": "toggle",
@@ -6034,6 +6042,14 @@
             {
               "id": "appimages.auto-update",
               "title": "Install updates automatically",
+              "type": "toggle",
+              "availability": "available",
+              "reason": "Manages AppImages in one folder through the Rust service; reads images without executing them and verifies downloads before replacing a file.",
+              "value": false
+            },
+            {
+              "id": "appimages.github-cli",
+              "title": "Use GitHub CLI sign-in",
               "type": "toggle",
               "availability": "available",
               "reason": "Manages AppImages in one folder through the Rust service; reads images without executing them and verifies downloads before replacing a file.",

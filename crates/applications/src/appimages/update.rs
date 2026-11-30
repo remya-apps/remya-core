@@ -11,13 +11,25 @@ impl AppImages {
             }
         }
         let ids = {
+            let outcomes = self.0.outcomes.lock().unwrap();
+            // A retry after a partial failure only repeats what failed.
+            let fresh = |id: &str| {
+                automatic
+                    && outcomes.get(id).is_some_and(|o| {
+                        o.error.is_none() && o.latest.is_none() && now() < o.checked_at + DAY
+                    })
+            };
             let mut jobs = self.0.jobs.lock().unwrap();
             let ids = rows
                 .into_iter()
                 .filter(|r| {
                     r.source.is_some()
                         && !jobs.contains_key(&r.id)
-                        && if all { r.updates } else { r.id == value }
+                        && if all {
+                            !r.prefs.updates_disabled && !fresh(&r.id)
+                        } else {
+                            r.id == value
+                        }
                 })
                 .map(|r| r.id)
                 .collect::<Vec<_>>();
@@ -33,14 +45,15 @@ impl AppImages {
             ids
         };
         self.touch();
+        let quick = automatic || (all && mode == Mode::Check);
         let worker = self.clone();
         let started = ids.clone();
         std::thread::spawn(move || {
             let mut clean = true;
             for id in &ids {
-                clean &= worker.process(id, mode);
+                clean &= worker.process(id, mode, quick);
             }
-            if all && (clean || !automatic) {
+            if all && (clean || (!automatic && worker.limited_until().is_none())) {
                 let _ = worker.save(|p| p.last_check = now());
             }
         });
@@ -62,8 +75,8 @@ impl AppImages {
             .unwrap_or_default()
     }
     /// Returns false when the attempt failed, so automatic checks retry sooner.
-    pub(super) fn process(&self, id: &str, mode: Mode) -> bool {
-        let result = self.check_and_update(id, mode);
+    pub(super) fn process(&self, id: &str, mode: Mode, quick: bool) -> bool {
+        let result = self.check_and_update(id, mode, quick);
         self.0.jobs.lock().unwrap().remove(id);
         let ok = result.is_ok();
         let mut outcomes = self.0.outcomes.lock().unwrap();
@@ -72,26 +85,47 @@ impl AppImages {
             Ok(latest) => {
                 *outcome = Outcome {
                     latest,
-                    checked: true,
+                    checked_at: now(),
                     error: None,
                 };
             }
-            Err(error) if error == "Cancelled" => outcome.error = None,
+            Err(error) if error == "Cancelled" || error == LIMITED => outcome.error = None,
             Err(error) => outcome.error = Some(error),
         }
         drop(outcomes);
         self.touch();
         ok
     }
-    pub(super) fn check_and_update(&self, id: &str, mode: Mode) -> Result<Option<Remote>, String> {
-        let row = self
-            .row(id)
-            .map_err(|e| e.replace("InvalidArgument:", ""))?;
+    /// `quick` trusts a matching release tag instead of comparing checksums, which spares API quota.
+    pub(super) fn check_and_update(
+        &self,
+        id: &str,
+        mode: Mode,
+        quick: bool,
+    ) -> Result<Option<Remote>, String> {
+        if self.cancel_flag(id).load(Ordering::Relaxed) {
+            return Err("Cancelled".into());
+        }
+        let plain = |e: String| e.replace("InvalidArgument:", "");
+        let row = self.row(id).map_err(plain)?;
         let source = row.source.as_ref().ok_or("No update source")?;
         self.set_job(id, |j| j.status = "checking".into());
-        let remote =
-            resolve(&parse_source(&source.0).map_err(|e| e.replace("InvalidArgument:", ""))?)?;
-        if is_current(&remote, &row.path)? {
+        let filter = row.filter().map_err(plain)?;
+        let source = parse_source(&source.0).map_err(plain)?;
+        if let Source::Github {
+            owner, repo, tag, ..
+        } = &source
+            && quick
+            && rolling(tag)
+            && !filter.prereleases
+            && filter.pattern.is_none()
+            && let Some(installed) = row.version()
+            && latest_tag(owner, repo).is_some_and(|t| t.trim_start_matches('v') == installed)
+        {
+            return Ok(None);
+        }
+        let remote = resolve(self, &source, &filter)?;
+        if is_current(&remote, &row.path)? || would_downgrade(&remote, &filter, row.version()) {
             return Ok(None);
         }
         if mode == Mode::Check {
@@ -244,6 +278,12 @@ impl AppImages {
         self.touch();
         Ok(json!({"cancelling": id}))
     }
+}
+/// Keeps a newer build, such as a manually installed pre-release, until a release catches up.
+/// A version pattern is an explicit choice and may move to an older release.
+pub(super) fn would_downgrade(remote: &Remote, filter: &Filter, installed: Option<&str>) -> bool {
+    filter.pattern.is_none()
+        && matches!((&remote.version, installed), (Some(r), Some(i)) if older(r, i))
 }
 /// Bytes per second, refreshed about once a second.
 pub(super) struct Meter {

@@ -146,6 +146,7 @@ impl AppImages {
         let request: Request = serde_json::from_str(value)
             .map_err(|e| invalid(&format!("Invalid source request: {e}")))?;
         self.row(&request.id)?;
+        self.idle(&request.id)?;
         let source = request
             .source
             .map(|s| s.trim().to_string())
@@ -154,13 +155,36 @@ impl AppImages {
             parse_source(source)?;
         }
         self.save(|p| {
-            p.apps.insert(
-                request.id.clone(),
-                AppPrefs {
-                    source,
-                    updates_disabled: !request.updates,
-                },
-            );
+            let app = p.apps.entry(request.id.clone()).or_default();
+            app.source = source;
+            app.updates_disabled = !request.updates;
+        })?;
+        self.0.outcomes.lock().unwrap().remove(&request.id);
+        Ok(json!({"id": request.id}))
+    }
+    pub(super) fn set_release_filter(&self, value: &str) -> Result<Value, String> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            id: String,
+            prereleases: Option<bool>,
+            version_pattern: Option<String>,
+        }
+        let request: Request = serde_json::from_str(value)
+            .map_err(|e| invalid(&format!("Invalid release filter: {e}")))?;
+        self.row(&request.id)?;
+        let pattern = request
+            .version_pattern
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(pattern) = &pattern {
+            parse_pattern(pattern)?;
+        }
+        self.idle(&request.id)?;
+        self.save(|p| {
+            let app = p.apps.entry(request.id.clone()).or_default();
+            app.prereleases = request.prereleases;
+            app.version_pattern = pattern;
         })?;
         self.0.outcomes.lock().unwrap().remove(&request.id);
         Ok(json!({"id": request.id}))

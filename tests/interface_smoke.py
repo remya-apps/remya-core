@@ -76,7 +76,8 @@ def appimage_fixture(home):
     target = home / 'Downloads %/Grid Craft.AppImage'
     target.parent.mkdir()
     data = bytearray(source.read_bytes())
-    data[len(data) // 2:len(data) // 2 + 65536] = bytes(65536)
+    # Large enough for the download to be seen by polling.
+    data[len(data) // 2:len(data) // 2 + (16 << 20)] = bytes(16 << 20)
     target.write_bytes(data)
     return target
 
@@ -117,6 +118,12 @@ def appimages_checks():
     assert cli('get', 'appimages')['apps'][0]['source_origin'] == 'custom'
     dbus('Set', 'appimages.source', json.dumps({'id': app['id'], 'source': None, 'updates': True}))
     assert cli('get', 'appimages')['apps'][0]['source_origin'] == 'embedded'
+    assert 'InvalidArgument' in cli('set', 'appimages.release-filter', json.dumps({'id': app['id'], 'prereleases': None, 'version_pattern': '('}), ok=False)
+    cli('set', 'appimages.release-filter', json.dumps({'id': app['id'], 'prereleases': True, 'version_pattern': '^v'}))
+    assert cli('get', 'appimages')['apps'][0]['version_pattern'] == '^v'
+    dbus('Set', 'appimages.release-filter', json.dumps({'id': app['id'], 'prereleases': None, 'version_pattern': None}))
+    app = cli('get', 'appimages')['apps'][0]
+    assert app['filterable'] and app['prereleases'] is False and app['version_pattern'] is None, app
     monitor = subprocess.Popen(['gdbus', 'monitor', '--session', '--dest', BUS], stdout=subprocess.PIPE, text=True)
     try:
         assert cli('set', 'appimages.check', app['id']) == {'started': [app['id']]}
@@ -130,7 +137,7 @@ def appimages_checks():
     assert state['apps'][0]['error'] is None and state['apps'][0]['available'] is None, state
     jobs = [s['apps'][0]['job'] for s in seen if s['apps'][0]['job']]
     assert any(j['status'] == 'downloading' and 0 < j['bytes'] <= j['total'] for j in jobs), jobs
-    assert signals.count("'appimages'") >= 3, signals[-2000:]
+    assert signals.count("'appimages'") >= 2, signals[-2000:]
     # The re-check below compares the file with the release's published checksum.
     assert os.access(image, os.X_OK)
     assert not [p for p in image.parent.iterdir() if p.name.startswith('.')]

@@ -762,7 +762,7 @@ See [AppImages](appimages.md) for the folder, sources, update and safety rules.
 
 | CLI | D-Bus | Result |
 | --- | --- | --- |
-| `get appimages` | `Get("appimages")` | `api_version`, `directory`, `auto_check`, `auto_update`, `last_check`, `installing` file names, `error`, and `apps` |
+| `get appimages` | `Get("appimages")` | `api_version`, `directory`, `auto_check`, `auto_update`, `last_check`, `github_cli`, `github_cli_available`, `github_limited_until` (epoch seconds or `null`), `installing` file names, `error`, and `apps` |
 | `get <appimages-setting-id>` | `Get(id)` | `id`, `availability`, toggle `value` and the full `state` |
 | `set appimages.install <absolute-path>` | `Set(id, path)` | `{"installing":"<file>"}`; the result arrives through `installing` and `error` |
 | `install-appimage <path>` | `Set("appimages.install", absolute)` then `Open("appimages")` | Same, for the file-manager handler |
@@ -770,11 +770,13 @@ See [AppImages](appimages.md) for the folder, sources, update and safety rules.
 | `set appimages.update <id or all>` | `Set(id, value)` | `{"started":[ids]}`; checks, then downloads and installs only when newer |
 | `set appimages.cancel <id>` | `Set(id, value)` | `{"cancelling":"<id>"}` |
 | `set appimages.source <json>` | `Set(id, json)` | `{"id":"<id>"}`. JSON is `{"id","source":null or string,"updates":bool}`; `null` restores the published source |
+| `set appimages.release-filter <json>` | `Set(id, json)` | `{"id":"<id>"}`. JSON is `{"id","prereleases":null or bool,"version_pattern":null or regex}`; `null` follows the source's channel or accepts every version |
 | `set appimages.integrate <id>` | `Set(id, value)` | `{"integrated":"<id>"}` after the launcher is written |
 | `set appimages.open <id>` | `Set(id, value)` | `{"opened":"<id>","pid":n}` |
 | `set appimages.uninstall <id>` | `Set(id, value)` | `{"removed":"<id>"}` after Trash and launcher cleanup |
 | `set appimages.auto-check <true/false>` | `Set(id, value)` | `{"id","value"}` |
 | `set appimages.auto-update <true/false>` | `Set(id, value)` | `{"id","value"}` |
+| `set appimages.github-cli <true/false>` | `Set(id, value)` | `{"id","value"}`; sends GitHub API requests through the signed-in `gh` |
 
 Each `apps` entry has these fields:
 
@@ -784,6 +786,8 @@ Each `apps` entry has these fields:
 - `integrated`;
 - `source` and `source_origin` (`custom`, `embedded` or `desktop`), or `null`;
 - `updates`;
+- `filterable`: whether release rules apply (a GitHub source that follows new releases);
+- `prereleases`: the effective choice, and `version_pattern` or `null`;
 - `job`: `null`, or `{status, bytes, total, speed}`;
 - `checked`;
 - `available`: `null`, or `{version, size}`;

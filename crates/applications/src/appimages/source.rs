@@ -75,18 +75,6 @@ pub(super) struct Remote {
     /// ("sha256sum" or "sha1sum", lowercase hex).
     pub(super) digest: Option<(&'static str, String)>,
 }
-#[derive(Deserialize)]
-pub(super) struct Asset {
-    pub(super) name: String,
-    pub(super) size: u64,
-    pub(super) browser_download_url: String,
-    pub(super) digest: Option<String>,
-}
-#[derive(Deserialize)]
-pub(super) struct Release {
-    tag_name: String,
-    assets: Vec<Asset>,
-}
 pub(super) fn glob_match(glob: &str, name: &str) -> bool {
     let parts = glob.split('*').collect::<Vec<_>>();
     if parts.len() == 1 {
@@ -139,20 +127,12 @@ pub(super) fn agent() -> ureq::Agent {
         .build()
         .new_agent()
 }
-pub(super) fn fetch(url: &str) -> Result<Vec<u8>, String> {
-    agent()
-        .get(url)
-        .call()
-        .and_then(|mut response| {
-            response
-                .body_mut()
-                .with_config()
-                .limit(32 << 20)
-                .read_to_vec()
-        })
-        .map_err(|e| format!("{url}: {e}"))
-}
-pub(super) fn resolve(source: &Source) -> Result<Remote, String> {
+/// The release an update source currently points at.
+pub(super) fn resolve(
+    apps: &AppImages,
+    source: &Source,
+    filter: &Filter,
+) -> Result<Remote, String> {
     match source {
         Source::Zsync(url) => {
             let control = zsync_rs::http::HttpClient::with_agent(agent())
@@ -172,17 +152,8 @@ pub(super) fn resolve(source: &Source) -> Result<Remote, String> {
             tag,
             glob,
         } => {
-            let base = format!("https://api.github.com/repos/{owner}/{repo}/releases");
-            let release: Release = match tag.as_str() {
-                "latest" => serde_json::from_slice(&fetch(&format!("{base}/latest"))?),
-                "latest-pre" | "latest-all" => {
-                    let list: Vec<Release> = serde_json::from_slice(&fetch(&base)?)
-                        .map_err(|e| format!("Invalid release list: {e}"))?;
-                    Ok(list.into_iter().next().ok_or("No releases found")?)
-                }
-                tag => serde_json::from_slice(&fetch(&format!("{base}/tags/{tag}"))?),
-            }
-            .map_err(|e| format!("Invalid release data: {e}"))?;
+            let base = format!("repos/{owner}/{repo}/releases");
+            let release = apps.github_release(&base, tag, filter, glob.as_deref())?;
             let asset = pick_asset(&release.assets, glob.as_deref()).ok_or(format!(
                 "Release {} has no AppImage for this architecture",
                 release.tag_name

@@ -20,6 +20,7 @@ use std::{
 };
 
 mod desktop;
+mod github;
 mod image;
 mod library;
 mod source;
@@ -28,6 +29,7 @@ mod tests;
 mod update;
 
 use desktop::*;
+use github::*;
 pub(crate) use image::managed_launcher;
 use image::*;
 use source::*;
@@ -37,13 +39,17 @@ pub const CHECK: &str = "appimages.check";
 pub const UPDATE: &str = "appimages.update";
 pub const CANCEL: &str = "appimages.cancel";
 pub const SOURCE: &str = "appimages.source";
+pub const RELEASE_FILTER: &str = "appimages.release-filter";
 pub const INTEGRATE: &str = "appimages.integrate";
 pub const OPEN: &str = "appimages.open";
 pub const UNINSTALL: &str = "appimages.uninstall";
 pub const AUTO_CHECK: &str = "appimages.auto-check";
 pub const AUTO_UPDATE: &str = "appimages.auto-update";
+pub const GITHUB_CLI: &str = "appimages.github-cli";
 const DAY: u64 = 86_400;
 const RETRY: u64 = 3_600;
+/// Shortest wait before a retry when the GitHub limit resets early.
+const RESET_RETRY: u64 = 900;
 
 pub fn is_setting(id: &str) -> bool {
     id.starts_with("appimages.")
@@ -62,12 +68,17 @@ fn now() -> u64 {
 struct AppPrefs {
     source: Option<String>,
     updates_disabled: bool,
+    /// Follows the source's own channel until chosen.
+    prereleases: Option<bool>,
+    version_pattern: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Prefs {
     auto_check: bool,
     auto_update: bool,
+    /// Opt-in: requests use the account `gh` is signed in to.
+    github_cli: bool,
     last_check: u64,
     apps: BTreeMap<String, AppPrefs>,
 }
@@ -76,6 +87,7 @@ impl Default for Prefs {
         Self {
             auto_check: true,
             auto_update: false,
+            github_cli: false,
             last_check: 0,
             apps: BTreeMap::new(),
         }
@@ -108,7 +120,8 @@ struct Job {
 #[derive(Clone, Default)]
 struct Outcome {
     latest: Option<Remote>,
-    checked: bool,
+    /// Epoch seconds of the last successful check; zero means never.
+    checked_at: u64,
     error: Option<String>,
 }
 struct Paths {
@@ -128,6 +141,7 @@ struct Inner {
     installing: Mutex<Vec<String>>,
     error: Mutex<Option<String>>,
     last_attempt: Mutex<u64>,
+    github: Mutex<Github>,
     dirty: AtomicBool,
 }
 /// Cloned into worker threads and the service main loop.
@@ -144,7 +158,34 @@ struct Row {
     size: u64,
     desktop: Option<(PathBuf, Vec<(String, String)>)>,
     source: Option<(String, &'static str)>,
-    updates: bool,
+    prefs: AppPrefs,
+}
+impl Row {
+    fn version(&self) -> Option<&str> {
+        let (_, fields) = self.desktop.as_ref()?;
+        field(fields, "X-AppImage-Version")
+    }
+    /// The tag a GitHub source follows; fixed tags and zsync URLs publish one build.
+    fn channel(&self) -> Option<String> {
+        match parse_source(&self.source.as_ref()?.0).ok()? {
+            Source::Github { tag, .. } if rolling(&tag) => Some(tag),
+            _ => None,
+        }
+    }
+    fn filter(&self) -> Result<Filter, String> {
+        Ok(Filter {
+            prereleases: self
+                .prefs
+                .prereleases
+                .unwrap_or_else(|| self.channel().is_some_and(|tag| tag != "latest")),
+            pattern: self
+                .prefs
+                .version_pattern
+                .as_deref()
+                .map(parse_pattern)
+                .transpose()?,
+        })
+    }
 }
 
 impl AppImages {
@@ -184,6 +225,7 @@ impl AppImages {
             installing: Mutex::default(),
             error: Mutex::default(),
             last_attempt: Mutex::new(0),
+            github: Mutex::default(),
             dirty: AtomicBool::new(false),
         }))
     }
@@ -251,6 +293,7 @@ impl AppImages {
                 let saved = prefs.apps.get(&id).cloned().unwrap_or_default();
                 let source = saved
                     .source
+                    .clone()
                     .map(|s| (s, "custom"))
                     .or_else(|| embedded_update_info(&path).map(|s| (s, "embedded")))
                     .or_else(|| {
@@ -265,7 +308,7 @@ impl AppImages {
                     path,
                     desktop,
                     source,
-                    updates: !saved.updates_disabled,
+                    prefs: saved,
                 })
             })
             .collect::<Vec<_>>();
@@ -281,6 +324,7 @@ impl AppImages {
             .into_iter()
             .map(|row| {
                 let fields = row.desktop.as_ref().map(|(_, f)| f.as_slice()).unwrap_or(&[]);
+                let filter = row.filter().unwrap_or_default();
                 let outcome = outcomes.get(&row.id).cloned().unwrap_or_default();
                 json!({
                     "id": row.id,
@@ -288,15 +332,18 @@ impl AppImages {
                         row.path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
                     }),
                     "icon": field(fields, "Icon"),
-                    "version": field(fields, "X-AppImage-Version"),
+                    "version": row.version(),
                     "path": row.path,
                     "size": row.size,
                     "integrated": row.desktop.is_some(),
                     "source": row.source.as_ref().map(|s| &s.0),
                     "source_origin": row.source.as_ref().map(|s| s.1),
-                    "updates": row.updates,
+                    "updates": !row.prefs.updates_disabled,
+                    "filterable": row.channel().is_some(),
+                    "prereleases": filter.prereleases,
+                    "version_pattern": row.prefs.version_pattern,
                     "job": jobs.get(&row.id),
-                    "checked": outcome.checked,
+                    "checked": outcome.checked_at > 0,
                     "available": outcome.latest.as_ref().map(|r| json!({"version": r.version, "size": r.size})),
                     "error": outcome.error,
                 })
@@ -308,6 +355,9 @@ impl AppImages {
             "auto_check": prefs.auto_check,
             "auto_update": prefs.auto_update,
             "last_check": prefs.last_check,
+            "github_cli": prefs.github_cli,
+            "github_cli_available": self.gh_available(),
+            "github_limited_until": self.limited_until(),
             "installing": *self.0.installing.lock().unwrap(),
             "error": self.0.error.lock().unwrap().clone().or(self.0.config_error.lock().unwrap().clone()),
             "apps": apps,
@@ -318,6 +368,7 @@ impl AppImages {
         let value = match id {
             AUTO_CHECK => state["auto_check"].clone(),
             AUTO_UPDATE => state["auto_update"].clone(),
+            GITHUB_CLI => state["github_cli"].clone(),
             _ => Value::Null,
         };
         json!({"id": id, "availability": "available", "value": value, "state": state})
@@ -335,19 +386,21 @@ impl AppImages {
             UPDATE => self.start(value, Mode::Update, false),
             CANCEL => self.cancel(value),
             SOURCE => self.set_source(value),
+            RELEASE_FILTER => self.set_release_filter(value),
             INTEGRATE => self.integrate_now(value),
             OPEN => self.open(value),
             UNINSTALL => self.uninstall(value),
-            AUTO_CHECK | AUTO_UPDATE => {
+            AUTO_CHECK | AUTO_UPDATE | GITHUB_CLI => {
                 let enabled: bool =
                     serde_json::from_str(value).map_err(|_| invalid("Use true or false"))?;
-                self.save(|p| {
-                    if id == AUTO_CHECK {
-                        p.auto_check = enabled;
-                    } else {
-                        p.auto_update = enabled;
-                    }
+                self.save(|p| match id {
+                    AUTO_CHECK => p.auto_check = enabled,
+                    AUTO_UPDATE => p.auto_update = enabled,
+                    _ => p.github_cli = enabled,
                 })?;
+                if id == GITHUB_CLI {
+                    self.reset_limit();
+                }
                 Ok(json!({"id": id, "value": enabled}))
             }
             _ => Err(invalid("Unknown AppImage setting")),
@@ -380,8 +433,9 @@ impl AppImages {
             }
         }
         let prefs = self.0.prefs.lock().unwrap().clone();
+        let reset = self.0.github.lock().unwrap().limited_until;
         let mut attempt = self.0.last_attempt.lock().unwrap();
-        if due(&prefs, *attempt, now()) {
+        if due(&prefs, *attempt, reset, now()) {
             *attempt = now();
             drop(attempt);
             let mode = if prefs.auto_update {
@@ -405,8 +459,10 @@ impl AppImages {
         }
     }
 }
-fn due(prefs: &Prefs, attempt: u64, now: u64) -> bool {
+/// A retry right after the GitHub limit resets finds fresh quota on a shared address.
+fn due(prefs: &Prefs, attempt: u64, reset: u64, now: u64) -> bool {
+    let waited = now.saturating_sub(attempt);
     prefs.auto_check
         && now.saturating_sub(prefs.last_check) >= DAY
-        && now.saturating_sub(attempt) >= RETRY
+        && (waited >= RETRY || (waited >= RESET_RETRY && (attempt..=now).contains(&reset)))
 }

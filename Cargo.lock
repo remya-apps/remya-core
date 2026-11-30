@@ -1963,6 +1963,7 @@ version = "0.3.0"
 dependencies = [
  "backhand",
  "gio",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

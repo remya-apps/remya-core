@@ -1,3 +1,4 @@
+use super::update::would_downgrade;
 use super::*;
 #[test]
 fn unmanaged_auto_tick_never_starts_work_or_saves_preferences() {
@@ -298,11 +299,17 @@ fn automatic_checks_wait_a_day_and_space_failed_attempts() {
         last_check: 1_000,
         ..Prefs::default()
     };
-    assert!(!due(&prefs, 0, 1_000 + DAY - 1));
-    assert!(due(&prefs, 0, 1_000 + DAY));
-    assert!(!due(&prefs, 1_000 + DAY, 1_000 + DAY + RETRY - 1));
+    assert!(!due(&prefs, 0, 0, 1_000 + DAY - 1));
+    assert!(due(&prefs, 0, 0, 1_000 + DAY));
+    assert!(!due(&prefs, 1_000 + DAY, 0, 1_000 + DAY + RETRY - 1));
+    let attempt = 1_000 + DAY;
+    let reset = attempt + 1_200;
+    assert!(!due(&prefs, attempt, reset, reset - 1));
+    assert!(due(&prefs, attempt, reset, reset));
+    // A short limit never turns into a request every minute.
+    assert!(!due(&prefs, attempt, attempt + 60, attempt + 60));
     prefs.auto_check = false;
-    assert!(!due(&prefs, 0, 1_000 + DAY));
+    assert!(!due(&prefs, 0, 0, 1_000 + DAY));
 }
 #[test]
 fn icon_removal_stays_inside_the_user_icon_folder() {
@@ -322,4 +329,158 @@ fn icon_removal_stays_inside_the_user_icon_folder() {
     assert!(icon.exists());
     apps.remove_icon(icon.to_str().unwrap());
     assert!(!icon.exists());
+}
+
+fn release(tag: &str, prerelease: bool) -> Release {
+    Release {
+        tag_name: tag.into(),
+        draft: false,
+        prerelease,
+        assets: vec![asset("a-x86_64.AppImage")],
+    }
+}
+#[test]
+fn release_filters_skip_prereleases_and_match_tags() {
+    let mut unbuilt = release("v9.0.0", false);
+    unbuilt.assets.clear();
+    let mut draft = release("v8.0.0", false);
+    draft.draft = true;
+    let list = [
+        unbuilt,
+        draft,
+        release("v1.9.1", false),
+        release("v2.0.0-nightly.2", true),
+        release("v2.1.0-rc.1", true),
+        release("v2.0.0", false),
+    ];
+    let pick = |prereleases, pattern: Option<&str>| {
+        let filter = Filter {
+            prereleases,
+            pattern: pattern.map(|p| parse_pattern(p).unwrap()),
+        };
+        pick_release(&list, &filter, None).map(|r| r.tag_name.as_str())
+    };
+    // A maintenance release published later does not hide the newer branch.
+    assert_eq!(pick(false, None), Some("v2.0.0"));
+    assert_eq!(pick(true, None), Some("v2.1.0-rc.1"));
+    assert_eq!(pick(false, Some(r"^v1\.")), Some("v1.9.1"));
+    assert_eq!(pick(true, Some("nightly")), Some("v2.0.0-nightly.2"));
+    assert_eq!(pick(false, Some("nightly")), None);
+    let rolling = [release("build-b", false), release("build-a", false)];
+    let first = pick_release(&rolling, &Filter::default(), None).unwrap();
+    assert_eq!(first.tag_name, "build-b");
+    assert!(
+        parse_pattern("(")
+            .unwrap_err()
+            .starts_with("InvalidArgument:")
+    );
+}
+#[test]
+fn versions_order_like_semver_and_never_downgrade_without_a_pattern() {
+    for (a, b) in [
+        ("1.9", "v1.10"),
+        ("1.0.0-rc.1", "1.0.0"),
+        ("1.0.0-rc.2", "1.0.0-rc.10"),
+        ("1.0.0-alpha", "1.0.0-alpha.1"),
+        ("app-v1.2.0", "app-v1.3"),
+    ] {
+        assert!(older(a, b) && !older(b, a), "{a} {b}");
+    }
+    for (a, b) in [("1.0", "1.0.0"), ("1.0+8", "1.0+9"), ("nightly", "1.0")] {
+        assert!(!older(a, b) && !older(b, a), "{a} {b}");
+    }
+    let remote = Remote {
+        version: Some("1.9".into()),
+        url: None,
+        zsync: None,
+        size: 1,
+        digest: None,
+    };
+    let mut filter = Filter::default();
+    assert!(would_downgrade(&remote, &filter, Some("2.0-beta.1")));
+    assert!(!would_downgrade(&remote, &filter, Some("1.8")));
+    assert!(!would_downgrade(&remote, &filter, None));
+    filter.pattern = Some(parse_pattern("^1").unwrap());
+    assert!(!would_downgrade(&remote, &filter, Some("2.0")));
+}
+#[test]
+fn rate_limits_follow_the_reply_headers() {
+    let headers = |list: &[(&str, &str)]| {
+        list.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let spent = headers(&[
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset", "5000"),
+    ]);
+    assert_eq!(retry_at(403, &spent, b"", 1_000), Some(5_000));
+    assert_eq!(retry_at(200, &spent, b"", 1_000), None);
+    let wait = headers(&[("retry-after", "30")]);
+    assert_eq!(retry_at(429, &wait, b"", 1_000), Some(1_030));
+    let none = headers(&[]);
+    assert_eq!(
+        retry_at(403, &none, b"secondary rate limit", 1_000),
+        Some(1_060)
+    );
+    assert_eq!(retry_at(403, &none, b"Repository blocked", 1_000), None);
+    let reply =
+        parse_gh(b"HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\n\r\n{\"a\":1}\n").unwrap();
+    assert_eq!(reply.status, 403);
+    assert_eq!(reply.headers["x-ratelimit-remaining"], "0");
+    assert_eq!(reply.body, b"{\"a\":1}\n");
+    assert!(parse_gh(b"").is_none());
+}
+#[test]
+fn release_filter_is_validated_and_kept_apart_from_the_source() {
+    let root = tempfile::tempdir().unwrap();
+    let apps = manager(root.path());
+    fake_image(&root.path().join("AppImages/A.AppImage"));
+    let source = |s: &str| format!(r#"{{"id":"A.AppImage","source":"{s}","updates":true}}"#);
+    apps.set(SOURCE, &source("gh-releases-zsync|o|r|latest-all|*.zsync"))
+        .unwrap();
+    let app = |apps: &AppImages| apps.state()["apps"][0].clone();
+    assert_eq!(app(&apps)["prereleases"], true);
+    apps.set(
+        RELEASE_FILTER,
+        r#"{"id":"A.AppImage","prereleases":false,"version_pattern":" ^v1 "}"#,
+    )
+    .unwrap();
+    apps.set(SOURCE, &source("https://github.com/o/c")).unwrap();
+    let saved = app(&manager(root.path()));
+    assert_eq!(saved["filterable"], true);
+    assert_eq!(saved["prereleases"], false);
+    assert_eq!(saved["version_pattern"], "^v1");
+    assert!(
+        apps.set(
+            RELEASE_FILTER,
+            r#"{"id":"A.AppImage","prereleases":null,"version_pattern":"("}"#
+        )
+        .unwrap_err()
+        .starts_with("InvalidArgument:")
+    );
+    assert_eq!(app(&apps)["version_pattern"], "^v1");
+    apps.set(SOURCE, &source("gh-releases-zsync|o|r|continuous|*.zsync"))
+        .unwrap();
+    assert_eq!(app(&apps)["filterable"], false);
+}
+#[test]
+fn no_request_is_sent_while_github_is_limiting() {
+    let root = tempfile::tempdir().unwrap();
+    let apps = manager(root.path());
+    fake_image(&root.path().join("AppImages/A.AppImage"));
+    apps.set(
+        SOURCE,
+        r#"{"id":"A.AppImage","source":"https://github.com/o/r","updates":true}"#,
+    )
+    .unwrap();
+    let until = now() + 600;
+    apps.0.github.lock().unwrap().limited_until = until;
+    assert!(!apps.process("A.AppImage", Mode::Check, false));
+    let state = apps.state();
+    assert_eq!(state["github_limited_until"], until);
+    // The limit is one library-wide notice, not an error on every application.
+    assert!(state["apps"][0]["error"].is_null());
+    apps.set(GITHUB_CLI, "true").unwrap();
+    assert!(apps.state()["github_limited_until"].is_null());
 }
