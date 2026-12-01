@@ -96,16 +96,30 @@ impl Default for Prefs {
 
 fn atomic_write(path: &Path, content: &[u8], mode: u32) -> Result<(), String> {
     let parent = path.parent().ok_or("Path has no parent")?;
-    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    file.as_file()
-        .set_permissions(fs::Permissions::from_mode(mode))
-        .map_err(|e| e.to_string())?;
-    file.write_all(content)
-        .and_then(|_| file.as_file().sync_all())
-        .map_err(|e| e.to_string())?;
+    let file = prepare_write(parent, content, mode).map_err(|e| e.to_string())?;
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+fn prepare_write(
+    directory: &Path,
+    content: &[u8],
+    mode: u32,
+) -> std::io::Result<tempfile::NamedTempFile> {
+    fs::create_dir_all(directory)?;
+    write_temp_file(tempfile::NamedTempFile::new_in(directory)?, content, mode)
+}
+
+fn write_temp_file(
+    mut file: tempfile::NamedTempFile,
+    content: &[u8],
+    mode: u32,
+) -> std::io::Result<tempfile::NamedTempFile> {
+    file.as_file()
+        .set_permissions(fs::Permissions::from_mode(mode))?;
+    file.write_all(content)?;
+    file.as_file().sync_all()?;
+    Ok(file)
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -127,7 +141,7 @@ struct Outcome {
 struct Paths {
     dir: PathBuf,
     applications: PathBuf,
-    system_applications: PathBuf,
+    other_applications: Vec<PathBuf>,
     icons: PathBuf,
     bin: PathBuf,
     config: PathBuf,
@@ -139,6 +153,7 @@ struct Inner {
     jobs: Mutex<BTreeMap<String, Job>>,
     outcomes: Mutex<BTreeMap<String, Outcome>>,
     installing: Mutex<Vec<String>>,
+    desktop_integration: Mutex<()>,
     error: Mutex<Option<String>>,
     last_attempt: Mutex<u64>,
     github: Mutex<Github>,
@@ -156,14 +171,13 @@ struct Row {
     id: String,
     path: PathBuf,
     size: u64,
-    desktop: Option<(PathBuf, Vec<(String, String)>)>,
+    desktop: Option<DesktopEntry>,
     source: Option<(String, &'static str)>,
     prefs: AppPrefs,
 }
 impl Row {
     fn version(&self) -> Option<&str> {
-        let (_, fields) = self.desktop.as_ref()?;
-        field(fields, "X-AppImage-Version")
+        field(&self.desktop.as_ref()?.fields, "X-AppImage-Version")
     }
     /// The tag a GitHub source follows; fixed tags and zsync URLs publish one build.
     fn channel(&self) -> Option<String> {
@@ -201,7 +215,7 @@ impl AppImages {
         Ok(Self::new(Paths {
             dir: home.join("AppImages"),
             applications: data.join("applications"),
-            system_applications: "/usr/share/applications".into(),
+            other_applications: other_application_dirs(&data, |key| std::env::var_os(key)),
             icons: data.join("icons"),
             bin: home.join(".local/bin"),
             config,
@@ -223,6 +237,7 @@ impl AppImages {
             jobs: Mutex::default(),
             outcomes: Mutex::default(),
             installing: Mutex::default(),
+            desktop_integration: Mutex::default(),
             error: Mutex::default(),
             last_attempt: Mutex::new(0),
             github: Mutex::default(),
@@ -262,18 +277,15 @@ impl AppImages {
         Ok(())
     }
 
-    fn entries(&self) -> Vec<(PathBuf, Vec<(String, String)>)> {
+    fn entries(&self) -> Vec<DesktopEntry> {
         let mut entries = fs::read_dir(&self.0.paths.applications)
             .into_iter()
             .flatten()
             .flatten()
             .filter(|e| e.path().extension().is_some_and(|x| x == "desktop"))
-            .filter_map(|e| {
-                let text = fs::read_to_string(e.path()).ok()?;
-                Some((e.path(), desktop_fields(&text)))
-            })
+            .filter_map(|e| DesktopEntry::read(e.path()))
             .collect::<Vec<_>>();
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        entries.sort_by(|a, b| a.file.cmp(&b.file));
         entries
     }
     fn rows(&self) -> Vec<Row> {
@@ -299,7 +311,7 @@ impl AppImages {
                     .or_else(|| {
                         desktop
                             .as_ref()
-                            .and_then(|(_, f)| field(f, "X-AppImage-UpdateURL"))
+                            .and_then(|entry| field(&entry.fields, "X-AppImage-UpdateURL"))
                             .map(|s| (s.to_string(), "desktop"))
                     });
                 Some(Row {
@@ -323,7 +335,7 @@ impl AppImages {
             .rows()
             .into_iter()
             .map(|row| {
-                let fields = row.desktop.as_ref().map(|(_, f)| f.as_slice()).unwrap_or(&[]);
+                let fields = row.desktop.as_ref().map(|entry| entry.fields.as_slice()).unwrap_or(&[]);
                 let filter = row.filter().unwrap_or_default();
                 let outcome = outcomes.get(&row.id).cloned().unwrap_or_default();
                 json!({

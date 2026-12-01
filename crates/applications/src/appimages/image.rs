@@ -11,15 +11,7 @@ pub(super) fn is_appimage(path: &Path) -> bool {
 }
 /// Recognize launchers for images in the same library the AppImages feature manages.
 pub(crate) fn managed_launcher(exec: &str, directory: &Path) -> Option<PathBuf> {
-    let args = gio::glib::shell_parse_argv(exec).ok()?;
-    let mut args = args.iter();
-    let first = args.next()?;
-    let executable = if Path::new(first).file_name()? == "env" {
-        args.find(|arg| !arg.to_string_lossy().contains('='))?
-    } else {
-        first
-    };
-    let path = PathBuf::from(executable);
+    let path = exec_path(exec)?;
     (path.is_absolute()
         && path.parent() == Some(directory)
         && path.file_name()?.to_str().is_some_and(valid_id)
@@ -28,9 +20,13 @@ pub(crate) fn managed_launcher(exec: &str, directory: &Path) -> Option<PathBuf> 
     .then_some(path)
 }
 
-/// Section headers of a 64-bit little-endian ELF runtime, and where the runtime ends.
-pub(super) type Sections = Vec<(Vec<u8>, u64, u64)>;
-pub(super) fn elf_sections(file: &mut fs::File) -> Option<(Sections, u64)> {
+pub(super) struct ElfLayout {
+    update_info: Option<(u64, u64)>,
+    pub(super) payload_offset: u64,
+}
+
+/// Locate the metadata and payload of a 64-bit little-endian ELF runtime.
+pub(super) fn elf_layout(file: &mut fs::File) -> Option<ElfLayout> {
     let length = file.metadata().ok()?.len();
     let mut head = [0u8; 64];
     file.seek(SeekFrom::Start(0)).ok()?;
@@ -58,24 +54,28 @@ pub(super) fn elf_sections(file: &mut fs::File) -> Option<(Sections, u64)> {
         u64_at(&table, names * 64 + 24),
         u64_at(&table, names * 64 + 32),
     )?;
-    let mut end = offset + count as u64 * 64;
-    let mut sections = vec![];
+    let mut payload_offset = offset + count as u64 * 64;
+    let mut update_info = None;
     for section in table.as_chunks::<64>().0 {
         let name = u32::from_le_bytes(section[..4].try_into().unwrap()) as usize;
-        let name = strings.get(name..)?.split(|b| *b == 0).next()?.to_vec();
+        let name = strings.get(name..)?;
         let (at, size) = (u64_at(section, 24), u64_at(section, 32));
         // SHT_NOBITS occupies no file space.
         if u32::from_le_bytes(section[4..8].try_into().unwrap()) != 8 {
-            end = end.max(at.checked_add(size)?);
+            payload_offset = payload_offset.max(at.checked_add(size)?);
+            if update_info.is_none() && name.starts_with(b".upd_info\0") {
+                update_info = Some((at, size));
+            }
         }
-        sections.push((name, at, size));
     }
-    Some((sections, end))
+    Some(ElfLayout {
+        update_info,
+        payload_offset,
+    })
 }
 pub(super) fn embedded_update_info(path: &Path) -> Option<String> {
     let mut file = fs::File::open(path).ok()?;
-    let (sections, _) = elf_sections(&mut file)?;
-    let (_, at, size) = sections.into_iter().find(|(n, ..)| n == b".upd_info")?;
+    let (at, size) = elf_layout(&mut file)?.update_info?;
     if size > 4096 {
         return None;
     }
@@ -114,7 +114,9 @@ pub(super) fn payload_path(base: &Path, link: &Path) -> PathBuf {
 pub(super) fn extract(image: &Path) -> Result<Extracted, String> {
     let unreadable = |e: &dyn std::fmt::Display| format!("Cannot read the AppImage: {e}");
     let mut file = fs::File::open(image).map_err(|e| unreadable(&e))?;
-    let (_, offset) = elf_sections(&mut file).ok_or("Not a 64-bit little-endian AppImage")?;
+    let offset = elf_layout(&mut file)
+        .ok_or("Not a 64-bit little-endian AppImage")?
+        .payload_offset;
     let mut magic = [0u8; 4];
     file.seek(SeekFrom::Start(offset))
         .map_err(|e| unreadable(&e))?;

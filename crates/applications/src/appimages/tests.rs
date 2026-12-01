@@ -14,9 +14,14 @@ fn unmanaged_auto_tick_never_starts_work_or_saves_preferences() {
 #[test]
 fn managed_launchers_require_a_real_library_image_as_the_executable() {
     let root = tempfile::tempdir().unwrap();
-    let image = root.path().join("Example App.AppImage");
+    let image = root.path().join("Example %App $App.AppImage");
     fs::write(&image, b"\x7fELF\0\0\0\0AI\x02").unwrap();
-    let quoted = exec_quote(&image);
+    let exec = |line: &str| {
+        let keys = gio::glib::KeyFile::new();
+        keys.set_value("Desktop Entry", "Exec", line);
+        keys.string("Desktop Entry", "Exec").unwrap()
+    };
+    let quoted = exec(&exec_quote(&image));
     assert_eq!(
         managed_launcher(
             &format!("env DESKTOPINTEGRATION=1 {quoted} %U"),
@@ -27,6 +32,7 @@ fn managed_launchers_require_a_real_library_image_as_the_executable() {
     assert_eq!(managed_launcher(&quoted, root.path()), Some(image.clone()));
     assert!(managed_launcher(&format!("editor {quoted}"), root.path()).is_none());
     assert!(managed_launcher(&quoted, &root.path().join("other")).is_none());
+    assert!(exec_path("env /tmp/name=value.AppImage editor").is_none());
     fs::write(&image, b"not an AppImage").unwrap();
     assert!(managed_launcher(&quoted, root.path()).is_none());
 }
@@ -43,7 +49,10 @@ fn manager(root: &Path) -> AppImages {
     AppImages::new(Paths {
         dir: root.join("AppImages"),
         applications: root.join("applications"),
-        system_applications: root.join("system"),
+        other_applications: vec![
+            root.join("system"),
+            root.join("flatpak/exports/share/applications"),
+        ],
         icons: root.join("icons"),
         bin: root.join("bin"),
         config: root.join("config/appimages.toml"),
@@ -146,7 +155,145 @@ fn entries_never_keep_commands_from_the_image_and_quote_the_path() {
     assert!(text.contains("X-AppImage-UpdateURL=https://github.com/o/r\n"));
     assert!(!text.contains("evil") && !text.contains("rm -rf") && !text.contains("Actions"));
     assert!(text.contains("Categories=Office;\n") && !text.contains("category="));
-    assert!(desktop_refers(&desktop_fields(&text), path));
+    assert!(
+        DesktopEntry::parse(PathBuf::new(), &text)
+            .unwrap()
+            .refers_to(path)
+    );
+}
+
+#[test]
+fn launcher_ids_keep_the_safe_embedded_name_or_use_an_unoccupied_fallback() {
+    use std::os::unix::fs::symlink;
+
+    let root = tempfile::tempdir().unwrap();
+    let apps = manager(root.path());
+    let paths = &apps.0.paths;
+    let first = paths.dir.join("A.AppImage");
+    let second = paths.dir.join("B.AppImage");
+    let third = paths.dir.join("C.AppImage");
+    for path in [&first, &second, &third] {
+        fake_image(path);
+    }
+    let wanted = "org.example.Foo-Bar.desktop";
+    let flatpak = paths.other_applications[1].join(wanted);
+    fs::create_dir_all(flatpak.parent().unwrap()).unwrap();
+    fs::write(&flatpak, "existing Flatpak desktop file").unwrap();
+    let nested = paths.other_applications[0].join("appimage/A.desktop");
+    fs::create_dir_all(nested.parent().unwrap()).unwrap();
+    fs::write(&nested, "existing nested desktop file").unwrap();
+    fs::create_dir_all(&paths.applications).unwrap();
+    let dangling = paths.applications.join("appimage-A-2.desktop");
+    symlink("missing.desktop", &dangling).unwrap();
+    let extracted = |name: &str| Extracted {
+        fields: vec![
+            ("Name".into(), "Example".into()),
+            ("Icon".into(), "shared".into()),
+        ],
+        desktop_name: Some(name.into()),
+        icon: Some((b"new icon".to_vec(), "png")),
+    };
+    fs::create_dir_all(&paths.icons).unwrap();
+    fs::write(paths.icons.join("shared.png"), b"existing icon").unwrap();
+
+    apps.write_entry(&first, &extracted(wanted), None).unwrap();
+    assert!(paths.applications.join("appimage-A-3.desktop").is_file());
+    assert!(
+        fs::symlink_metadata(dangling)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        fs::read_to_string(flatpak).unwrap(),
+        "existing Flatpak desktop file"
+    );
+    assert_eq!(
+        fs::read_to_string(nested).unwrap(),
+        "existing nested desktop file"
+    );
+
+    let available = "org.example.Free-App.desktop";
+    apps.write_entry(&second, &extracted(available), None)
+        .unwrap();
+    let launcher = paths.applications.join(available);
+    assert!(launcher.is_file());
+    apps.write_entry(&second, &extracted(wanted), Some("2.0"))
+        .unwrap();
+    assert!(
+        fs::read_to_string(launcher)
+            .unwrap()
+            .contains("X-AppImage-Version=2.0")
+    );
+    assert_eq!(
+        fs::read(paths.icons.join("shared.png")).unwrap(),
+        b"existing icon"
+    );
+    assert_eq!(fs::read_dir(&paths.icons).unwrap().count(), 3);
+
+    apps.write_entry(
+        &third,
+        &extracted(&format!("{}.desktop", "x".repeat(256))),
+        None,
+    )
+    .unwrap();
+    assert!(paths.applications.join("appimage-C.desktop").is_file());
+}
+
+#[test]
+fn desktop_search_includes_absolute_xdg_and_flatpak_export_directories() {
+    let roots = other_application_dirs(Path::new("/custom/data"), |key| match key {
+        "XDG_DATA_DIRS" => {
+            Some("relative:/usr/local/xdg::/custom/installation/exports/share".into())
+        }
+        "FLATPAK_SYSTEM_DIR" => Some("relative".into()),
+        _ => None,
+    });
+    assert_eq!(
+        roots,
+        [
+            PathBuf::from("/usr/local/xdg/applications"),
+            PathBuf::from("/custom/installation/exports/share/applications"),
+            PathBuf::from("/custom/data/flatpak/exports/share/applications"),
+            PathBuf::from("/var/lib/flatpak/exports/share/applications"),
+        ]
+    );
+}
+
+#[test]
+fn removal_only_takes_entries_whose_executable_is_the_image() {
+    let root = tempfile::tempdir().unwrap();
+    let apps = manager(root.path());
+    let image = apps.0.paths.dir.join("A \\\"%$.AppImage");
+    let dir = &apps.0.paths.applications;
+    let command = exec_quote(&image);
+    let other = exec_quote(&image.with_extension("AppImage.backup"));
+    fs::create_dir_all(dir).unwrap();
+    for (name, exec) in [
+        ("launcher", format!("env DESKTOPINTEGRATION=1 {command} %U")),
+        ("handler", format!("{command} %u\nNoDisplay=true")),
+        ("argument", format!("/usr/bin/editor {command}")),
+        ("different", format!("{other} {command}")),
+        ("other-env", format!("/opt/env NAME=value {command}")),
+        (
+            "env-option",
+            format!("env --unset=NAME /usr/bin/editor {command}"),
+        ),
+        (
+            "duplicate",
+            format!("{command}\nExec=/usr/bin/editor {command}"),
+        ),
+    ] {
+        fs::write(
+            dir.join(format!("{name}.desktop")),
+            format!("[Desktop Entry]\nType=Application\nExec={exec}\n"),
+        )
+        .unwrap();
+    }
+    assert!(apps.remove_desktop_entries(&image).is_empty());
+    assert!(!dir.join("launcher.desktop").exists());
+    assert!(!dir.join("handler.desktop").exists());
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 5);
 }
 #[test]
 fn reads_update_information_and_the_payload_offset_from_the_elf() {
@@ -181,10 +328,14 @@ fn reads_update_information_and_the_payload_offset_from_the_elf() {
         embedded_update_info(&path).unwrap(),
         "zsync|https://e.org/a.zsync"
     );
-    let (_, end) = elf_sections(&mut fs::File::open(&path).unwrap()).unwrap();
-    assert_eq!(end, b.len() as u64);
+    let layout = elf_layout(&mut fs::File::open(&path).unwrap()).unwrap();
+    assert_eq!(layout.payload_offset, b.len() as u64);
     let error = extract(&path).err().unwrap();
     assert!(error.contains("SquashFS"), "{error}");
+    // A longer name sharing the same prefix is a different section.
+    b[(strings_at as usize) + strings.len() - 1] = b'x';
+    fs::write(&path, &b).unwrap();
+    assert!(embedded_update_info(&path).is_none());
     // A section table pointing past the file must be ignored, not read.
     b[40..48].copy_from_slice(&u64::MAX.to_le_bytes());
     fs::write(&path, &b).unwrap();

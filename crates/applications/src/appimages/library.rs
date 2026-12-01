@@ -1,4 +1,7 @@
 use super::*;
+use std::io::ErrorKind;
+
+const ICON_PREFIX: &str = "remya-appimage-";
 
 impl AppImages {
     pub(super) fn install(&self, value: &str) -> Result<Value, String> {
@@ -53,13 +56,20 @@ impl AppImages {
             return Err("The application has no usable name".into());
         }
         let target = dir.join(format!("{stem}.AppImage"));
-        if target.exists() {
-            return Err(format!(
-                "{stem} is already installed; update it or move it to Trash first"
-            ));
-        }
-        part.persist(&target).map_err(|e| e.to_string())?;
+        part.persist_noclobber(&target).map_err(|error| {
+            if error.error.kind() == ErrorKind::AlreadyExists {
+                format!("{stem} is already installed; update it or move it to Trash first")
+            } else {
+                error.to_string()
+            }
+        })?;
         self.write_entry(&target, &extracted, None)
+            .map_err(|error| {
+                format!(
+                    "The AppImage was copied to {}. Launcher integration failed: {error}",
+                    target.display()
+                )
+            })
     }
     pub(super) fn integrate_now(&self, id: &str) -> Result<Value, String> {
         self.idle(id)?;
@@ -78,62 +88,110 @@ impl AppImages {
         extracted: &Extracted,
         version: Option<&str>,
     ) -> Result<(), String> {
+        let _integration = self.0.desktop_integration.lock().unwrap();
+        if !path.is_file() {
+            return Err("The AppImage is no longer installed".into());
+        }
+        if !path
+            .to_str()
+            .is_some_and(|path| !path.contains('=') && !path.contains(char::is_control))
+        {
+            return Err("The AppImage path cannot be represented by a desktop launcher".into());
+        }
         let paths = &self.0.paths;
         let entries = self.entries();
         let previous = launcher(&entries, path);
-        let file = match previous {
-            Some((file, _)) => file.clone(),
-            None => {
-                let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-                let wanted = extracted
-                    .desktop_name
-                    .as_deref()
-                    .map(safe_name)
-                    .filter(|n| !n.is_empty() && n.ends_with(".desktop"))
-                    .unwrap_or_else(|| format!("appimage-{}.desktop", safe_name(&stem)));
-                // Never shadow a package launcher or another application's entry.
-                let taken = |n: &str| {
-                    paths.applications.join(n).exists()
-                        || paths.system_applications.join(n).exists()
-                };
-                let name = if taken(&wanted) {
-                    format!("appimage-{}.desktop", safe_name(&stem))
-                } else {
-                    wanted
-                };
-                if taken(&name) {
-                    return Err(format!(
-                        "Launcher {name} already belongs to another application"
-                    ));
-                }
-                paths.applications.join(name)
-            }
-        };
-        let empty = vec![];
-        let old = previous.map_or(&empty, |(_, f)| f);
-        let icon = match &extracted.icon {
+        let old = previous.map_or(&[][..], |entry| entry.fields.as_slice());
+        let old_icon = field(old, "Icon");
+        let new_icon = match &extracted.icon {
             Some((data, ext)) => {
-                let stem = field(&extracted.fields, "Icon")
-                    .filter(|n| slug(n))
-                    .map(str::to_string)
-                    .unwrap_or_else(|| {
-                        safe_name(&path.file_stem().unwrap_or_default().to_string_lossy())
-                    });
-                let target = paths.icons.join(format!("{stem}.{ext}"));
-                atomic_write(&target, data, 0o644)?;
-                Some(target.to_string_lossy().into_owned())
+                fs::create_dir_all(&paths.icons).map_err(|error| error.to_string())?;
+                let file = tempfile::Builder::new()
+                    .prefix(ICON_PREFIX)
+                    .suffix(&format!(".{ext}"))
+                    .tempfile_in(&paths.icons)
+                    .map_err(|error| error.to_string())?;
+                Some(write_temp_file(file, data, 0o644).map_err(|error| error.to_string())?)
             }
-            None => field(old, "Icon").map(str::to_string),
+            None => None,
         };
+        let icon = new_icon.as_ref().map(|file| file.path().to_string_lossy());
         let mut fields = extracted.fields.clone();
         if let Some(version) = version {
             fields.retain(|(k, _)| k != "X-AppImage-Version");
             fields.push(("X-AppImage-Version".into(), version.into()));
         }
-        let text = render_entry(&fields, old, path, icon.as_deref());
-        atomic_write(&file, text.as_bytes(), 0o644)?;
+        let text = render_entry(&fields, old, path, icon.as_deref().or(old_icon));
+        if let Some(entry) = previous {
+            let updated = prepare_write(&paths.applications, text.as_bytes(), 0o644)
+                .map_err(|error| error.to_string())?;
+            if !DesktopEntry::read(entry.file.clone())
+                .is_some_and(|entry| entry.is_launcher_for(path))
+            {
+                return Err(format!(
+                    "Launcher {} changed during integration",
+                    entry.file.display()
+                ));
+            }
+            updated
+                .persist(&entry.file)
+                .map_err(|error| error.to_string())?;
+        } else {
+            self.write_new_launcher(path, extracted.desktop_name.as_deref(), &text)?;
+        }
+        if let Some(mut icon) = new_icon {
+            icon.disable_cleanup(true);
+            if let Some(old_icon) = old_icon.filter(|path| {
+                Path::new(path)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with(ICON_PREFIX))
+            }) {
+                self.remove_unused_icon(old_icon);
+            }
+        }
         refresh_desktop_database(&paths.applications);
         Ok(())
+    }
+    fn write_new_launcher(
+        &self,
+        path: &Path,
+        wanted: Option<&str>,
+        text: &str,
+    ) -> Result<(), String> {
+        let paths = &self.0.paths;
+        let stem = safe_name(&path.file_stem().unwrap_or_default().to_string_lossy());
+        let stem = if stem.is_empty() { "app" } else { &stem };
+        let fallback = (1u64..).map(|number| {
+            let suffix = if number == 1 {
+                ".desktop".into()
+            } else {
+                format!("-{number}.desktop")
+            };
+            let available = 255 - "appimage-".len() - suffix.len();
+            format!("appimage-{}{suffix}", &stem[..stem.len().min(available)])
+        });
+        let wanted = wanted.filter(|name| embedded_desktop_id(name));
+        let names = wanted.into_iter().map(str::to_owned).chain(fallback);
+        let mut launcher = prepare_write(&paths.applications, text.as_bytes(), 0o644)
+            .map_err(|error| error.to_string())?;
+        'candidate: for name in names {
+            for dir in std::iter::once(&paths.applications).chain(&paths.other_applications) {
+                if desktop_id_taken(dir, &name).map_err(|error| {
+                    format!("Cannot check desktop IDs in {}: {error}", dir.display())
+                })? {
+                    continue 'candidate;
+                }
+            }
+            match launcher.persist_noclobber(paths.applications.join(name)) {
+                Ok(_) => return Ok(()),
+                Err(error) if error.error.kind() == ErrorKind::AlreadyExists => {
+                    launcher = error.file
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        Err("No AppImage launcher ID is available".into())
     }
     pub(super) fn set_source(&self, value: &str) -> Result<Value, String> {
         #[derive(Deserialize)]
@@ -205,29 +263,16 @@ impl AppImages {
         Ok(json!({"opened": id, "pid": pid}))
     }
     pub(super) fn uninstall(&self, id: &str) -> Result<Value, String> {
+        let _integration = self.0.desktop_integration.lock().unwrap();
         self.idle(id)?;
         let row = self.row(id)?;
         gio::File::for_path(&row.path)
             .trash(gio::Cancellable::NONE)
             .map_err(|e| format!("Cannot move {id} to Trash: {e}"))?;
-        let mut leftovers = vec![];
-        // The application's own handlers would point at a file that no longer exists.
-        for (file, fields) in self.entries() {
-            if desktop_refers(&fields, &row.path)
-                && let Err(e) = fs::remove_file(&file)
-            {
-                leftovers.push(format!("{}: {e}", file.display()));
-            }
-        }
-        if let Some((_, fields)) = &row.desktop {
-            if let Some(icon) = field(fields, "Icon") {
-                let in_use = self
-                    .entries()
-                    .iter()
-                    .any(|(_, f)| field(f, "Icon") == Some(icon));
-                if !in_use {
-                    self.remove_icon(icon);
-                }
+        let mut leftovers = self.remove_desktop_entries(&row.path);
+        if let Some(entry) = &row.desktop {
+            if let Some(icon) = field(&entry.fields, "Icon") {
+                self.remove_unused_icon(icon);
             }
             refresh_desktop_database(&self.0.paths.applications);
         }
@@ -256,6 +301,30 @@ impl AppImages {
             ));
         }
         Ok(json!({"removed": id}))
+    }
+
+    pub(super) fn remove_desktop_entries(&self, path: &Path) -> Vec<String> {
+        self.entries()
+            .into_iter()
+            .filter(|entry| entry.refers_to(path))
+            .filter(|entry| {
+                DesktopEntry::read(entry.file.clone()).is_some_and(|entry| entry.refers_to(path))
+            })
+            .filter_map(|entry| {
+                fs::remove_file(&entry.file)
+                    .err()
+                    .map(|error| format!("{}: {error}", entry.file.display()))
+            })
+            .collect()
+    }
+    fn remove_unused_icon(&self, icon: &str) {
+        if !self
+            .entries()
+            .iter()
+            .any(|entry| field(&entry.fields, "Icon") == Some(icon))
+        {
+            self.remove_icon(icon);
+        }
     }
     /// Only icons inside the private user folder: entries may name a system icon.
     pub(super) fn remove_icon(&self, icon: &str) {
