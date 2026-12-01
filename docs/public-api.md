@@ -1612,8 +1612,10 @@ use `readAi`, `readAiProvider`, `setAiProvider`, `setAiCredential`,
   configured API key, cookie header or token accounts is visible as `error`
   (with a short `error` message) when its first probe failed, or `needs-setup`
   before usage arrives.
-  Custom endpoints are always visible with `status: "custom"`,
-  `kind: "custom"` and `usageError: null`.
+  Custom endpoints have `kind: "custom"` and `usageError: null`. A valid
+  endpoint reports `status: "custom"` and `enabled: true`. An unsafe saved
+  URL reports `status: "error"`, `enabled: false` and `baseUrl: null` in
+  both reads and change notifications.
 - Other CodexBar providers are listed in `catalog`, except probe failures of
   `kind: "runtime"` for providers that accept neither an API key nor a cookie
   (macOS-only sources and similar), which are omitted.
@@ -1678,7 +1680,9 @@ Each successful Set returns the current `ai.providers` Get reply and emits
   `{"remove":"custom-<slug>"}`. The id is `custom-<slug>` generated from the
   name (ASCII letters and digits, other runs become `-`) and must be unique.
   `baseUrl` must be `https`, or `http` only on `localhost` or a loopback IP,
-  without user information. `modelsDev` is an optional models.dev provider id.
+  without user information, a query string, or a fragment. Use the separate
+  `apiKey` field for credentials. `modelsDev` is an optional models.dev provider id.
+  Remove a disabled endpoint by ID before adding a corrected endpoint.
   Remove also clears the stored API key.
 
 CLI examples: `remya get ai.providers`,
@@ -1697,8 +1701,10 @@ including when another browser authorization is pending.
 `Set google-account.connect '{"calendar":true,"tasks":true}'` starts a browser
 authorization and returns the pending status. The optional keys are `calendar`,
 `tasks`, and `profile`, which default to false. `Set google-account.disconnect
-'{}'` revokes the shared grant and clears the local keyring entry, returning the
-new status.
+'{}'` suspends local access, revokes the shared grant, removes the Calendar
+snapshot and clears the local keyring entry. If revocation or local cleanup
+fails after access is suspended, the account remains visible for another
+disconnect attempt with its capabilities disabled.
 
 `Set google-account.avatar-sync true` enables Google profile picture sync for
 the connected account and may start browser authorization for the profile scope.

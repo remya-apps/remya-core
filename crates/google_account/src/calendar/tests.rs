@@ -8,6 +8,27 @@ fn request() -> Value {
 }
 
 #[test]
+fn failed_snapshot_removal_can_be_retried_for_only_the_disconnecting_account() {
+    let root = tempfile::tempdir().unwrap();
+    let selected = cache_path(root.path(), "client", "selected");
+    let other = cache_path(root.path(), "client", "other");
+    fs::create_dir_all(&selected).unwrap();
+    fs::write(&other, "other snapshot").unwrap();
+
+    assert_eq!(
+        remove_cache(root.path(), "client", "selected").unwrap_err(),
+        CACHE_CLEANUP_FAILED
+    );
+    fs::remove_dir(&selected).unwrap();
+    fs::write(&selected, "selected snapshot").unwrap();
+
+    remove_cache(root.path(), "client", "selected").unwrap();
+    remove_cache(root.path(), "client", "selected").unwrap();
+    assert!(!selected.exists());
+    assert_eq!(fs::read_to_string(other).unwrap(), "other snapshot");
+}
+
+#[test]
 fn request_rejects_unbounded_windows_wrong_types_and_unknown_fields() {
     assert!(Call::parse(&request().to_string()).is_ok());
     for (key, value) in [

@@ -8,7 +8,7 @@ mod tasks;
 pub use avatar::AvatarSnapshot;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use flow::Credentials;
-use keyring::Keyring;
+use keyring::{Entry, Keyring};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -56,6 +56,18 @@ struct Grant {
     avatar_sync: bool,
     #[serde(default)]
     calendar_readonly: bool,
+}
+
+const DISCONNECT_PENDING: &str = "Finish disconnecting the previous Google account first.";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Disconnect {
+    client_id: String,
+    subject: String,
+    email: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revocation_token: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -121,23 +133,40 @@ impl Account {
     fn snapshot(
         state: &State,
         credentials: Result<Option<Credentials>, String>,
-        grant: Result<Option<Grant>, String>,
+        entry: Result<Option<Entry>, String>,
     ) -> Status {
         let configured = credentials.as_ref().is_ok_and(Option::is_some);
-        let config_error = match (&credentials, &grant) {
+        let config_error = match (&credentials, &entry) {
+            (_, Ok(Some(Entry::Disconnecting(_)))) => None,
             (Err(error), _) => Some(error.clone()),
-            (Ok(Some(client)), Ok(Some(grant))) if client.client_id != grant.client_id => Some(
-                "Disconnect the previous Google authorization before using the new client.".into(),
-            ),
+            (Ok(Some(client)), Ok(Some(Entry::Active(grant))))
+                if client.client_id != grant.client_id =>
+            {
+                Some(
+                    "Disconnect the previous Google authorization before using the new client."
+                        .into(),
+                )
+            }
             _ => None,
         };
-        let (email, account_id, capabilities, avatar_sync, keyring_error) = match grant {
-            Ok(Some(grant)) => (
+        let (email, account_id, capabilities, avatar_sync, keyring_error) = match entry {
+            Ok(Some(Entry::Active(grant))) => (
                 Some(grant.email),
                 Some(grant.subject),
                 grant.capabilities,
                 grant.avatar_sync,
                 None,
+            ),
+            Ok(Some(Entry::Disconnecting(disconnect))) => (
+                Some(disconnect.email),
+                Some(disconnect.subject),
+                Capabilities::default(),
+                false,
+                Some(if disconnect.revocation_token.is_some() {
+                    DISCONNECT_PENDING.into()
+                } else {
+                    calendar::CACHE_CLEANUP_FAILED.into()
+                }),
             ),
             Ok(None) => (None, None, Capabilities::default(), false, None),
             Err(error) => (None, None, Capabilities::default(), false, Some(error)),
@@ -158,12 +187,12 @@ impl Account {
     pub fn status(&self) -> Status {
         let state = self.state.lock().unwrap();
         let credentials = Credentials::load(&self.config);
-        let grant = if credentials.as_ref().is_ok_and(Option::is_none) {
+        let entry = if credentials.as_ref().is_ok_and(Option::is_none) {
             Ok(None)
         } else {
-            self.keyring.load()
+            self.keyring.load_entry()
         };
-        Self::snapshot(&state, credentials, grant)
+        Self::snapshot(&state, credentials, entry)
     }
 
     pub fn connect(self: &Arc<Self>, requested: Capabilities) -> Result<Status, String> {
@@ -181,10 +210,15 @@ impl Account {
         }
         let client = Credentials::load(&self.config)?
             .ok_or("Unavailable:Google OAuth client credentials are missing.")?;
-        let mut previous = self
+        let mut previous = match self
             .keyring
-            .load()
-            .map_err(|error| format!("Unavailable:{error}"))?;
+            .load_entry()
+            .map_err(|error| format!("Unavailable:{error}"))?
+        {
+            Some(Entry::Active(grant)) => Some(grant),
+            Some(Entry::Disconnecting(_)) => return Err(DISCONNECT_PENDING.into()),
+            None => None,
+        };
         if let Some(previous) = &previous
             && previous.client_id != client.client_id
         {
@@ -202,7 +236,11 @@ impl Account {
                 state.avatar.enabled = true;
                 state.error = None;
                 self.notify();
-                return Ok(Self::snapshot(&state, Ok(Some(client)), Ok(previous)));
+                return Ok(Self::snapshot(
+                    &state,
+                    Ok(Some(client)),
+                    Ok(previous.map(Entry::Active)),
+                ));
             }
         }
         let requested = previous
@@ -253,7 +291,11 @@ impl Account {
         state.authorization = Some(cancellation);
         state.error = None;
         self.notify();
-        Ok(Self::snapshot(&state, Ok(Some(client)), Ok(previous)))
+        Ok(Self::snapshot(
+            &state,
+            Ok(Some(client)),
+            Ok(previous.map(Entry::Active)),
+        ))
     }
 
     pub fn cancel_authorization(&self) -> Status {
@@ -278,14 +320,38 @@ impl Account {
             return Err("Wait for Google authorization to finish before disconnecting.".into());
         }
         let result = (|| {
-            if let Some(grant) = self.keyring.load()? {
-                flow::revoke(&grant.refresh_token)?;
-                self.keyring.clear()?;
-                self.clear_avatar(&mut state, &grant.subject);
-                calendar.clear(&self.cache, &grant);
-                *tasks = None;
+            let mut disconnect = match self.keyring.load_entry()? {
+                Some(Entry::Active(grant)) => {
+                    let disconnect = Disconnect {
+                        client_id: grant.client_id,
+                        subject: grant.subject,
+                        email: grant.email,
+                        revocation_token: Some(grant.refresh_token),
+                    };
+                    // A restart during revocation must not restore access to the snapshot.
+                    self.keyring.store(&disconnect)?;
+                    disconnect
+                }
+                Some(Entry::Disconnecting(disconnect)) => disconnect,
+                None => return Ok(()),
+            };
+            *tasks = None;
+            calendar.clear();
+            self.clear_avatar(&mut state, &disconnect.subject);
+            if let Some(token) = disconnect.revocation_token.as_deref() {
+                flow::revoke(token)?;
             }
-            Ok(())
+            if let Err(error) =
+                calendar::remove_cache(&self.cache, &disconnect.client_id, &disconnect.subject)
+            {
+                if disconnect.revocation_token.take().is_some() {
+                    self.keyring
+                        .store(&disconnect)
+                        .map_err(|keyring_error| format!("{error} {keyring_error}"))?;
+                }
+                return Err(error);
+            }
+            self.keyring.clear()
         })();
         if let Err(error) = &result {
             state.error = Some(String::clone(error));
@@ -307,7 +373,7 @@ impl Account {
         };
         let Some(grant) = self
             .keyring
-            .load()
+            .load_active()
             .map_err(|error| format!("Unavailable:{error}"))?
             .filter(|grant| {
                 grant.client_id == client.client_id
@@ -326,5 +392,30 @@ impl Account {
             &request,
         )
         .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_cleanup_record_survives_restart_without_an_active_grant() {
+        let cleanup = Disconnect {
+            client_id: "oauth-client".into(),
+            subject: "selected".into(),
+            email: "selected@example.test".into(),
+            revocation_token: None,
+        };
+        let bytes = serde_json::to_vec(&cleanup).unwrap();
+        assert!(serde_json::from_slice::<Grant>(&bytes).is_err());
+        let entry = serde_json::from_slice(&bytes).unwrap();
+        let status = Account::snapshot(&State::default(), Ok(None), Ok(Some(entry)));
+        assert_eq!(status.account_id.as_deref(), Some("selected"));
+        assert!(!status.capabilities.calendar && !status.capabilities.tasks && !status.avatar_sync);
+        assert_eq!(
+            status.error.as_deref(),
+            Some(calendar::CACHE_CLEANUP_FAILED)
+        );
     }
 }

@@ -1,5 +1,6 @@
 //! Keep the refresh token and its identity metadata together in Secret Service.
-use super::Grant;
+use super::{Disconnect, Grant};
+use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Write},
     process::{Command, ExitStatus, Stdio},
@@ -9,6 +10,13 @@ use std::{
 
 const LIMIT: u64 = 16_384;
 const UNAVAILABLE: &str = "The system keyring could not be accessed. Unlock it and retry.";
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum Entry {
+    Active(Grant),
+    Disconnecting(Disconnect),
+}
 
 pub(super) struct Keyring {
     namespace: String,
@@ -80,14 +88,23 @@ impl Keyring {
         }
     }
 
-    pub(super) fn load(&self) -> Result<Option<Grant>, String> {
+    pub(super) fn load_active(&self) -> Result<Option<Grant>, String> {
+        self.load_entry().map(|entry| match entry {
+            Some(Entry::Active(grant)) => Some(grant),
+            _ => None,
+        })
+    }
+
+    pub(super) fn load_entry(&self) -> Result<Option<Entry>, String> {
         let (status, bytes, diagnostic) = self.run(&["lookup"], None)?;
         if status.success() {
-            return serde_json::from_slice::<Grant>(&bytes)
-                .map(|mut grant| {
+            return serde_json::from_slice::<Entry>(&bytes)
+                .map(|mut entry| {
                     // The legacy events grant cannot list the user's calendars.
-                    grant.capabilities.calendar &= grant.calendar_readonly;
-                    Some(grant)
+                    if let Entry::Active(grant) = &mut entry {
+                        grant.capabilities.calendar &= grant.calendar_readonly;
+                    }
+                    Some(entry)
                 })
                 .map_err(|_| "The stored Google authorization is unreadable.".into());
         }
@@ -97,7 +114,7 @@ impl Keyring {
         Err(UNAVAILABLE.into())
     }
 
-    pub(super) fn store(&self, record: &Grant) -> Result<(), String> {
+    pub(super) fn store(&self, record: &impl Serialize) -> Result<(), String> {
         let bytes = serde_json::to_vec(record)
             .map_err(|_| "Could not prepare the Google authorization for storage.")?;
         if bytes.len() as u64 > LIMIT
@@ -115,7 +132,7 @@ impl Keyring {
     }
 
     pub(super) fn clear(&self) -> Result<(), String> {
-        if self.run(&["clear"], None)?.0.success() || self.load()?.is_none() {
+        if self.run(&["clear"], None)?.0.success() || self.load_entry()?.is_none() {
             return Ok(());
         }
         Err("The system keyring did not remove the Google authorization.".into())

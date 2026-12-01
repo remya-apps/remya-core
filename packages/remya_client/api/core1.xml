@@ -8,7 +8,7 @@
        Get ai.provider/<id> returns {provider,usage,modelsDev}.
        Set ai.providers {id,enabled?,source?}, ai.credential {id,apiKey|cookie|clear}
        and ai.custom {add}|{remove} return ai.providers and emit Changed for
-       the written ID and ai.providers. -->
+       the written ID and ai.providers. Custom base URLs exclude queries, fragments and user information. -->
   <!-- Get/Set display-gamma controls live hyprsunset gamma (10-100).
        Get/Set display-gamma:<output> controls one active Wayland output (10-100).
        Both return {output,gamma,available,reason}. Changed uses display-gamma.
@@ -123,7 +123,8 @@
     <!-- Set google-account.cancel accepts {} and cancels pending authorization without revoking the grant. -->
     <!-- Get google-account returns {configured,pending,email,accountId,calendar,tasks,profile,avatarSync,error}.
          Set google-account.connect accepts {calendar?:bool,tasks?:bool,profile?:bool} and starts
-         desktop authorization. Set google-account.disconnect takes {} and revokes.
+         desktop authorization. Set google-account.disconnect takes {}, revokes and removes
+         the Calendar snapshot. Retry the same operation if cleanup fails.
          Set google-account.avatar-sync takes a boolean and returns Google account status.
          The effective avatar and sync errors are reported in account-information.
          Changed google-account is an empty invalidation. Tokens stay in Core. -->

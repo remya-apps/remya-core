@@ -1,4 +1,4 @@
-use super::{Account, Capabilities, Grant, State, Status, flow, tasks};
+use super::{Account, Capabilities, Entry, Grant, State, Status, flow, tasks};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -33,17 +33,21 @@ impl Account {
         if state.authorization.is_some() {
             return Err("Wait for Google authorization to finish.".into());
         }
-        let mut grant = self.keyring.load()?;
-        if let Some(grant) = grant.as_mut() {
-            grant.avatar_sync = false;
-            self.keyring.store(grant)?;
-            self.clear_avatar(&mut state, &grant.subject);
+        let mut entry = self.keyring.load_entry()?;
+        match &mut entry {
+            Some(Entry::Active(grant)) => {
+                grant.avatar_sync = false;
+                self.keyring.store(grant)?;
+                self.clear_avatar(&mut state, &grant.subject);
+            }
+            Some(Entry::Disconnecting(_)) => return Err(super::DISCONNECT_PENDING.into()),
+            None => {}
         }
         self.notify();
         Ok(Self::snapshot(
             &state,
             flow::Credentials::load(&self.config),
-            Ok(grant),
+            Ok(entry),
         ))
     }
 
@@ -67,7 +71,7 @@ impl Account {
         };
         Ok(self
             .keyring
-            .load()?
+            .load_active()?
             .filter(|grant| {
                 grant.client_id == client.client_id
                     && grant.capabilities.profile

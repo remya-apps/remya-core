@@ -512,6 +512,11 @@ fn custom_add_validates_url_and_unique_id() {
         ai.set_custom(&add("Plain", "http://api.example.com"))
             .is_err()
     );
+    let error = ai
+        .set_custom(&add("Query", "https://api.example.com/v1?key=example-key"))
+        .unwrap_err();
+    assert!(error.contains("query string or fragment"));
+    assert!(!error.contains("example-key"));
     ai.set_custom(&add("Local", "http://127.0.0.1:8080/v1"))
         .unwrap();
     assert!(
@@ -521,6 +526,53 @@ fn custom_add_validates_url_and_unique_id() {
     let prefs = Prefs::load(&path).unwrap();
     let ids: Vec<_> = prefs.custom.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["custom-my-endpoint", "custom-local"]);
+}
+
+#[test]
+fn unsafe_saved_url_is_hidden_while_other_custom_providers_stay_editable() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("ai.toml");
+    std::fs::write(
+        &path,
+        r#"[[custom]]
+id = "custom-legacy"
+name = "Legacy"
+base_url = "https://api.example.com/v1?key=old-example-key"
+"#,
+    )
+    .unwrap();
+    let ai = Ai::new(path.clone(), directory.path().join("models-dev.json"));
+    ai.set_custom(r#"{"add":{"name":"Local","baseUrl":"http://127.0.0.1:8080/v1"}}"#)
+        .unwrap();
+
+    let prefs = Prefs::load(&path).unwrap();
+    let custom: Vec<_> = prefs
+        .custom
+        .into_iter()
+        .map(|entry| (entry, false))
+        .collect();
+    let (visible, _) = build(&Inputs {
+        providers: &[],
+        dump: &[],
+        usage: &[],
+        custom: &custom,
+        models_dev: None,
+    });
+    assert_eq!(visible[0]["id"], "custom-legacy");
+    assert_eq!(visible[0]["status"], "error");
+    assert_eq!(visible[0]["baseUrl"], Value::Null);
+    assert!(!visible[0].to_string().contains("old-example-key"));
+    assert_eq!(visible[1]["status"], "custom");
+    assert_eq!(visible[1]["baseUrl"], "http://127.0.0.1:8080/v1");
+
+    std::fs::write(
+        &path,
+        "[[custom]]\nbase_url = \"https://example.test/?key=old-example-key\n",
+    )
+    .unwrap();
+    let error = Prefs::load(&path).unwrap_err();
+    assert!(error.contains("Invalid AI provider preferences"));
+    assert!(!error.contains("old-example-key"));
 }
 
 #[test]

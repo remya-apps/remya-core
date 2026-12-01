@@ -201,11 +201,16 @@ pub(super) fn build(inputs: &Inputs) -> (Vec<Value>, Vec<Value>) {
         }
     }
     for (custom, configured) in inputs.custom {
+        let base_url = custom.public_base_url();
+        let error = base_url
+            .is_none()
+            .then_some("Remove this endpoint and add it again with a valid base URL.");
         visible.push(json!({
-            "id":custom.id,"name":custom.name,"kind":"custom","status":"custom","enabled":true,
+            "id":custom.id,"name":custom.name,"kind":"custom",
+            "status":if error.is_some() { "error" } else { "custom" },"enabled":error.is_none(),
             "source":null,"plan":null,"sourceModes":[],
             "credential":{"apiKey":true,"cookie":false,"configured":configured},
-            "envVars":[],"error":null,"usageError":null,"baseUrl":custom.base_url,"modelsDev":custom.models_dev,"windows":[],
+            "envVars":[],"error":error,"usageError":null,"baseUrl":base_url,"modelsDev":custom.models_dev,"windows":[],
         }));
     }
     let mut extra: Vec<Value> = inputs
