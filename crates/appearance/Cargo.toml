@@ -15,3 +15,4 @@ serde_json = "1"
 toml = "0.9"
 xcursor = "0.3"
 remya_display = { path = "../display" }
+rustix = { version = "1.1", features = ["event", "fs", "process"] }

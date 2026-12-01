@@ -2010,6 +2010,7 @@ dependencies = [
  "gio",
  "png",
  "remya_display",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

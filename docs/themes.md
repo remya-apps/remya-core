@@ -35,6 +35,10 @@ folder, in search order.
 with the `xcursor` crate and returns PNG images at the nominal size at or above
 `size`, plus every nominal size the theme provides. The size slider stops at
 those sizes. Hyprcursor-only themes have no preview images.
+Preview lookup searches all configured cursor roots for the selected theme and
+then follows at most eight levels of parent themes in order. Inheritance uses
+up to 256 root lookups and 4,096 parent references per preview. If it reaches
+either limit, the preview returns the images it has already found.
 
 Icon previews are rendered by the GUI's GTK runner (`themeIcon` on the
 `top.remya.paths` channel) from a private `GtkIconTheme`, so the desktop's own
@@ -76,14 +80,17 @@ difference as a conflict instead of changing that script.
 
 `Set cursor.install` or `Set themes.icon-install` with an absolute path to a
 folder or an archive installs every theme folder inside it (up to four levels
-deep) into `$XDG_DATA_HOME/icons`. Archives are listed first and refused when
-they hold more than 200,000 entries or more than 2 GiB unpacked; `bsdtar` then
-unpacks them into a staging folder in the same directory, refusing absolute
-paths, `..` and writes through links. Archives over 512 MiB, special files,
+deep) into `$XDG_DATA_HOME/icons`. The daemon copies archives up to 512 MiB
+into private staging and streams the archive listing before extracting the
+same copy. Preflight refuses archives with more than 200,000 entries, more than
+2 GiB unpacked, or a listing entry over 64 KiB. Listing and extraction each
+have a two-minute deadline and retain up to 16 KiB of diagnostics. `bsdtar`
+confines extraction to the staging folder. Special files,
 invalid folder names (including names starting with `-`), `default`, `hicolor`
 and names that already exist are refused; nothing is moved until every theme in
-the pack passes. Relative symbolic links inside the pack, which cursor themes
-rely on, are kept; links that are absolute or lead outside it are refused.
+the pack passes. Relative symbolic links are kept when every hop stays inside
+the individual theme folder and resolves to an existing target. Absolute,
+dangling and cyclic links are refused.
 `index.theme` and cursor files are read only when they are regular files of at
 most 1 MiB and 16 MiB.
 

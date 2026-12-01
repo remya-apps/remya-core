@@ -1,26 +1,18 @@
 //! Installing packs into the user's icon folder and removing them.
+use super::archive::{self, EXTRACTED_LIMIT};
 use super::catalog::{Roots, inspect, valid_name};
 use super::invalid;
-use remya_display::run_bytes;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::{Component, Path, PathBuf};
 
-const ARCHIVE_LIMIT: u64 = 512 * 1024 * 1024;
-const EXTRACTED_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
-const ARCHIVE_ENTRIES: usize = 200_000;
-const TIMEOUT: Duration = Duration::from_secs(120);
-
-/// Size of a pack folder. Links must be relative and stay inside `root`, as the
-/// links between cursor names do.
-fn tree_size(root: &Path, path: &Path) -> Result<u64, String> {
+/// Checks size and file types. In staging, check each link against its own theme.
+fn tree_size(root: Option<&Path>, path: &Path, themes: &[PathBuf]) -> Result<u64, String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let kind = meta.file_type();
     if kind.is_symlink() {
-        let target = fs::read_link(path).map_err(|e| e.to_string())?;
-        if !link_stays_inside(root, path, &target) {
+        if root.is_some_and(|root| !link_stays_inside(root, path)) {
             return Err(invalid(format!(
-                "{} links outside the theme",
+                "{} links outside the theme or has an unresolved target",
                 path.display()
             )));
         }
@@ -35,9 +27,17 @@ fn tree_size(root: &Path, path: &Path) -> Result<u64, String> {
             path.display()
         )));
     }
+    let root = if themes
+        .binary_search_by(|theme| theme.as_path().cmp(path))
+        .is_ok()
+    {
+        Some(path)
+    } else {
+        root
+    };
     let mut total = 0;
     for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
-        total += tree_size(root, &entry.map_err(|e| e.to_string())?.path())?;
+        total += tree_size(root, &entry.map_err(|e| e.to_string())?.path(), themes)?;
         if total > EXTRACTED_LIMIT {
             return Err(invalid("The theme is larger than 2 GiB"));
         }
@@ -45,44 +45,46 @@ fn tree_size(root: &Path, path: &Path) -> Result<u64, String> {
     Ok(total)
 }
 
-fn link_stays_inside(root: &Path, link: &Path, target: &Path) -> bool {
-    use std::path::Component;
-    let Ok(base) = link.parent().unwrap_or(root).strip_prefix(root) else {
+fn link_stays_inside(root: &Path, link: &Path) -> bool {
+    let Some(base) = link.parent().filter(|parent| parent.starts_with(root)) else {
         return false;
     };
-    let mut depth = base.components().count();
+    let Ok(target) = fs::read_link(link) else {
+        return false;
+    };
+    // Linux follows at most 40 symlinks for a lookup, including the starting link.
+    resolve_link(root, &mut base.to_owned(), &target, &mut 39) && link.exists()
+}
+
+fn resolve_link(root: &Path, path: &mut PathBuf, target: &Path, links_left: &mut usize) -> bool {
     for part in target.components() {
         match part {
-            Component::Normal(_) => depth += 1,
+            Component::Normal(name) => {
+                path.push(name);
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    return false;
+                };
+                if meta.file_type().is_symlink() {
+                    let (Some(next), Ok(target)) =
+                        (links_left.checked_sub(1), fs::read_link(&path))
+                    else {
+                        return false;
+                    };
+                    *links_left = next;
+                    path.pop();
+                    if !resolve_link(root, path, &target, links_left) {
+                        return false;
+                    }
+                }
+            }
             Component::CurDir => {}
-            Component::ParentDir if depth > 0 => depth -= 1,
+            Component::ParentDir if path.as_path() != root => {
+                path.pop();
+            }
             _ => return false,
         }
     }
     true
-}
-
-/// Counts and sizes an archive's entries from `bsdtar -tv` before anything is unpacked.
-fn check_archive(from: &str) -> Result<(), String> {
-    let listing = run_bytes("bsdtar", &["-t", "-v", "-f", from], &[], TIMEOUT)
-        .map_err(|e| invalid(format!("The archive cannot be read: {e}")))?;
-    let mut total: u64 = 0;
-    for (count, line) in String::from_utf8_lossy(&listing).lines().enumerate() {
-        if count >= ARCHIVE_ENTRIES {
-            return Err(invalid("The archive has too many files"));
-        }
-        // Mode, links, owner, group, size, ...
-        let size = line
-            .split_whitespace()
-            .nth(4)
-            .and_then(|s| s.parse::<u64>().ok())
-            .ok_or_else(|| invalid("The archive cannot be read"))?;
-        total = total.saturating_add(size);
-        if total > EXTRACTED_LIMIT {
-            return Err(invalid("The theme is larger than 2 GiB"));
-        }
-    }
-    Ok(())
 }
 
 /// Copies a folder, keeping symbolic links as links (cursor themes rely on them).
@@ -118,14 +120,10 @@ fn theme_folders(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut children: Vec<_> = entries
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.path())
-        .collect();
-    children.sort();
-    for child in children {
-        theme_folders(&child, depth + 1, found);
+    for child in entries.flatten() {
+        if child.file_type().is_ok_and(|kind| kind.is_dir()) {
+            theme_folders(&child.path(), depth + 1, found);
+        }
     }
 }
 
@@ -135,48 +133,42 @@ pub fn install(roots: &Roots, source: &Path) -> Result<Vec<String>, String> {
         return Err(invalid("Choose a theme folder or archive"));
     }
     let meta = fs::metadata(source).map_err(|e| invalid(format!("{}: {e}", source.display())))?;
+    if !meta.is_dir() && !meta.is_file() {
+        return Err(invalid("Choose a theme folder or archive"));
+    }
     fs::create_dir_all(&roots.user).map_err(|e| format!("{}: {e}", roots.user.display()))?;
     let staging = tempfile::Builder::new()
         .prefix(".remya-settings-theme-")
         .tempdir_in(&roots.user)
         .map_err(|e| e.to_string())?;
+    let unpacked = staging.path().join("contents");
+    fs::create_dir(&unpacked).map_err(|e| e.to_string())?;
     if meta.is_dir() {
+        if source.is_symlink() {
+            return Err(invalid("Choose a theme folder"));
+        }
         let name = source
             .file_name()
             .ok_or_else(|| invalid("Choose a theme folder"))?;
-        tree_size(source, source)?;
-        copy_tree(source, &staging.path().join(name))?;
-    } else {
-        if meta.len() > ARCHIVE_LIMIT {
-            return Err(invalid("The archive is larger than 512 MiB"));
+        let source_path = source.canonicalize().map_err(invalid)?;
+        if unpacked
+            .canonicalize()
+            .map_err(invalid)?
+            .starts_with(source_path)
+        {
+            return Err(invalid(
+                "The theme folder contains the installation staging directory",
+            ));
         }
-        let (from, to) = (
-            source
-                .to_str()
-                .ok_or_else(|| invalid("Unsupported file name"))?,
-            staging.path().to_str().ok_or("Unsupported icon folder")?,
-        );
-        check_archive(from)?;
-        // bsdtar refuses absolute paths, `..` and writes through links unless told otherwise.
-        run_bytes(
-            "bsdtar",
-            &[
-                "-x",
-                "-f",
-                from,
-                "-C",
-                to,
-                "--no-same-owner",
-                "--no-same-permissions",
-            ],
-            &[],
-            TIMEOUT,
-        )
-        .map_err(|e| invalid(format!("The archive cannot be unpacked: {e}")))?;
+        tree_size(None, source, &[])?;
+        copy_tree(source, &unpacked.join(name))?;
+    } else {
+        archive::unpack(source, &staging.path().join("archive"), &unpacked)?;
     }
-    tree_size(staging.path(), staging.path())?;
     let mut folders = vec![];
-    theme_folders(staging.path(), 0, &mut folders);
+    theme_folders(&unpacked, 0, &mut folders);
+    folders.sort_unstable();
+    tree_size(Some(&unpacked), &unpacked, &folders)?;
     let mut moves = vec![];
     for folder in folders {
         let name = folder

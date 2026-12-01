@@ -5,6 +5,7 @@
 //! (`cursor:sync_gsettings_theme`) follow; Settings keeps its own copy in
 //! `themes.toml` for reconciliation and writes the documented toolkit settings too.
 mod apply;
+mod archive;
 mod catalog;
 mod install;
 mod preview;

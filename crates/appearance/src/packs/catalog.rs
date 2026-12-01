@@ -1,23 +1,33 @@
 //! Theme discovery in the icon and XCursor search paths.
 use gio::glib;
+use rustix::fs::OFlags;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 /// Reads a regular file of at most `limit` bytes; links are followed, devices and
 /// FIFOs refused, so a theme cannot make the service read without end.
 pub(super) fn read_small(path: &Path, limit: u64) -> Option<Vec<u8>> {
     use std::io::Read;
-    let file = fs::File::open(path).ok()?;
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > limit {
+        return None;
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(OFlags::NONBLOCK.bits() as i32)
+        .open(path)
+        .ok()?;
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > limit {
         return None;
     }
     let mut bytes = vec![];
-    file.take(limit).read_to_end(&mut bytes).ok()?;
-    Some(bytes)
+    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= limit).then_some(bytes)
 }
 
 /// A theme folder name Settings may place in configuration and paths.
@@ -147,6 +157,18 @@ pub(super) fn index(dir: &Path) -> Option<glib::KeyFile> {
     Some(file)
 }
 
+pub(super) fn cursor_kinds(dir: &Path) -> (bool, bool) {
+    let cursors = dir.join("cursors");
+    let xcursor = ["default", "left_ptr"]
+        .iter()
+        .any(|n| cursors.join(n).exists());
+    let scalable = dir.join("hyprcursors").is_dir()
+        && ["manifest.hl", "manifest.toml"]
+            .iter()
+            .any(|m| dir.join(m).is_file());
+    (xcursor, scalable)
+}
+
 pub(super) fn inspect(dir: &Path, id: &str) -> Pack {
     let theme = index(dir);
     let text = |key: &str| {
@@ -160,8 +182,7 @@ pub(super) fn inspect(dir: &Path, id: &str) -> Pack {
         .as_ref()
         .and_then(|t| t.boolean("Icon Theme", "Hidden").ok())
         .unwrap_or(false);
-    let cursors = dir.join("cursors");
-    let hyprcursors = dir.join("hyprcursors");
+    let (cursors, scalable) = cursor_kinds(dir);
     Pack {
         id: id.into(),
         name: Some(text("Name"))
@@ -169,13 +190,8 @@ pub(super) fn inspect(dir: &Path, id: &str) -> Pack {
             .unwrap_or(id.into()),
         comment: text("Comment"),
         icons: id != "hicolor" && !text("Directories").trim().is_empty(),
-        cursors: ["default", "left_ptr"]
-            .iter()
-            .any(|n| cursors.join(n).exists()),
-        scalable: hyprcursors.is_dir()
-            && ["manifest.hl", "manifest.toml"]
-                .iter()
-                .any(|m| dir.join(m).is_file()),
+        cursors,
+        scalable,
         hidden,
         user: false,
         path: dir.display().to_string(),

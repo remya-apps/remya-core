@@ -109,6 +109,70 @@ fn lists_icon_and_cursor_themes_with_precedence_and_previews() {
 }
 
 #[test]
+fn previews_follow_parent_order_and_revisit_a_theme_from_a_shallower_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = roots(dir.path());
+    theme(
+        &r.user,
+        "Start",
+        "[Icon Theme]\nInherits=Long0,Shared,Other\n",
+        true,
+    );
+    for i in 0..7 {
+        let parent = if i == 6 {
+            "Shared".to_owned()
+        } else {
+            format!("Long{}", i + 1)
+        };
+        theme(
+            &r.user,
+            &format!("Long{i}"),
+            &format!("[Icon Theme]\nInherits={parent}\n"),
+            false,
+        );
+    }
+    theme(
+        &r.user,
+        "Shared",
+        "[Icon Theme]\nInherits=Start,Shared,Good\n",
+        false,
+    );
+    theme(&r.user, "Good", "[Icon Theme]\n", true);
+    fs::write(r.user.join("Good/cursors/text"), xcursor_file()).unwrap();
+    theme(&r.user, "Other", "[Icon Theme]\n", true);
+    fs::write(r.user.join("Other/cursors/text"), b"not a cursor").unwrap();
+
+    let preview = cursor_preview(&r, "Start", 24).unwrap();
+    assert_eq!(preview["images"][1]["role"], "text");
+}
+
+#[test]
+fn previews_bound_repeated_parent_references() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = roots(dir.path());
+    let index = |repeats| format!("[Icon Theme]\nInherits={}Good\n", "Start,".repeat(repeats));
+    theme(&r.user, "Start", &index(4095), true);
+    theme(&r.user, "Good", "[Icon Theme]\n", true);
+    fs::write(r.user.join("Good/cursors/text"), xcursor_file()).unwrap();
+    let images = |preview: Value| preview["images"].as_array().unwrap().len();
+    assert_eq!(images(cursor_preview(&r, "Start", 24).unwrap()), 2);
+
+    fs::write(r.user.join("Start/index.theme"), index(4096)).unwrap();
+    assert_eq!(images(cursor_preview(&r, "Start", 24).unwrap()), 1);
+}
+
+#[test]
+fn preview_finds_the_selected_theme_in_later_configured_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut r = roots(dir.path());
+    r.cursors = (0..300).map(|i| dir.path().join(i.to_string())).collect();
+    r.cursors.push(r.user.clone());
+    theme(&r.user, "Late", "[Icon Theme]\n", true);
+    let preview = cursor_preview(&r, "Late", 24).unwrap();
+    assert_eq!(preview["images"][0]["role"], "pointer");
+}
+
+#[test]
 fn install_copies_folders_with_links_and_refuses_duplicates_and_empty_packs() {
     let dir = tempfile::tempdir().unwrap();
     let r = roots(dir.path());
@@ -165,6 +229,40 @@ fn untrusted_packs_cannot_escape_or_make_reads_unbounded() {
     let pack = inspect(&download.join("Dev"), "Dev");
     assert!(!pack.icons && pack.name == "Dev");
     assert!(!valid_name("-x") && !valid_name("--delete"));
+}
+
+#[test]
+fn theme_links_stay_within_each_independent_theme_after_resolving_all_hops() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let r = roots(dir.path());
+    let pack = dir.path().join("pack");
+    theme(&pack, "First", "[Icon Theme]\n", true);
+    theme(&pack, "Second", "[Icon Theme]\n", true);
+    let first = pack.join("First");
+    // `nested/../Second` looks in `First/cursors` until `nested` is resolved.
+    fs::create_dir(first.join("cursors/Second")).unwrap();
+    fs::write(first.join("cursors/Second/value"), b"local").unwrap();
+    fs::write(pack.join("Second/value"), b"sibling").unwrap();
+    symlink("..", first.join("cursors/nested")).unwrap();
+    let link = first.join("cursors/text");
+    for target in ["nested/../Second/value", "missing", "text"] {
+        symlink(target, &link).unwrap();
+        assert!(
+            install(&r, &pack)
+                .unwrap_err()
+                .contains("unresolved target")
+        );
+        assert_eq!(fs::read_dir(&r.user).unwrap().count(), 0);
+        fs::remove_file(&link).unwrap();
+    }
+    symlink("nested/cursors/default", &link).unwrap();
+    assert_eq!(install(&r, &pack).unwrap(), ["First", "Second"]);
+    assert_eq!(
+        fs::read(r.user.join("First/cursors/text")).unwrap(),
+        xcursor_file()
+    );
 }
 
 #[test]
