@@ -73,3 +73,4 @@ Defined once in `remya_ui/lib/src/settings/button_style.dart`; do not override p
 - Disable controls with `onPressed`/`onChanged: null` while a write is in flight or the
   value is unavailable; keep the last valid value visible.
 - Keep labels short: a name or status, not an action sentence.
+- A dropdown option that is visible but unavailable uses `SettingsChoiceOption(enabled: false)` with a text status.

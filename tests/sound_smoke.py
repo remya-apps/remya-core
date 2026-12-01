@@ -18,6 +18,7 @@ import _smoke
 ROOT = _smoke.ROOT
 BUS = _smoke.BUS
 API = _smoke.INTERFACE
+TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target')).resolve()
 
 
 def run(*args, ok=True):
@@ -50,7 +51,12 @@ def check(profile, cli):
         time.sleep(0.2)
         for name in ('remya_api_a', 'remya_api_b'):
             run('pactl', 'load-module', 'module-null-sink', f'sink_name={name}')
-        service = start(str(ROOT / f'target/{profile}/remyad'))
+        for name in ('remya_api_mic_a', 'remya_api_mic_b'):
+            run('pw-cli', 'create-node', 'adapter', '{ factory.name=support.null-audio-sink '
+                f'node.name={name} media.class=Audio/Source/Virtual '
+                'object.linger=true audio.position=[ MONO ] }')
+        wait(lambda: 'remya_api_mic_b' in run('pactl', 'list', 'short', 'sources'))
+        service = start(str(TARGET / profile / 'remyad'))
         def ready():
             try:
                 return dbus('Get', 'sound')['available']
@@ -67,6 +73,18 @@ def check(profile, cli):
         assert command('get', 'sound.devices')['id'] == 'sound.devices'
         assert 'ReadOnly' in command('set', 'sound.devices', '{}', ok=False)
         assert 'InvalidArgument' in command('set', 'sound.output-volume', '{"percent":151}', ok=False)
+        assert initial['system']['cards'] == []
+        assert all(not d['ports'] and d['active_port'] is None for d in initial['system']['devices'])
+        for setting, body in (
+            ('sound.pipewire-profile', {'card': 'missing-card', 'profile': 'off'}),
+            ('sound.pipewire-port', {'direction': 'output', 'name': 'remya_api_a', 'port': 'missing-port'}),
+        ):
+            assert command('get', setting) == dbus('Get', setting)
+            request = json.dumps(body)
+            assert 'InvalidArgument' in command('set', setting, request, ok=False)
+            error = run('gdbus', 'call', '--session', '--dest', BUS, '--object-path', '/top/remya/Core1',
+                        '--method', f'{API}.Set', setting, request, ok=False)
+            assert 'InvalidArgument' in error
         signals = processes.enter_context(tempfile.TemporaryFile(mode='w+t'))
         start('gdbus', 'monitor', '--session', '--dest', BUS,
               '--object-path', '/top/remya/Core1', stdout=signals)
@@ -75,17 +93,17 @@ def check(profile, cli):
             ('Set', 'sound.output-device', {'name': 'remya_api_b'}),
             ('Set', 'sound.output-volume', {'percent': 43}),
             ('Set', 'sound.output-muted', {'muted': True}),
-            ('Set', 'sound.input-device', {'name': 'remya_api_b.monitor'}),
+            ('Set', 'sound.input-device', {'name': 'remya_api_mic_b'}),
             ('Set', 'sound.input-muted', {'muted': True}),
         ):
             expected = dbus(method, setting, json.dumps(body))
             assert command('get', 'sound') == expected
         run('pactl', 'set-sink-mute', 'remya_api_b', '0')
         run('pactl', 'set-sink-volume', 'remya_api_b', '27%')
-        run('pactl', 'set-source-mute', 'remya_api_b.monitor', '0')
-        run('pactl', 'set-source-volume', 'remya_api_b.monitor', '31%')
+        run('pactl', 'set-source-mute', 'remya_api_mic_b', '0')
+        run('pactl', 'set-source-volume', 'remya_api_mic_b', '31%')
         run('pactl', 'set-default-sink', 'remya_api_a')
-        run('pactl', 'set-default-source', 'remya_api_a.monitor')
+        run('pactl', 'set-default-source', 'remya_api_mic_a')
 
         def external_signal():
             # Read without moving the monitor process's shared file offset.
@@ -110,8 +128,8 @@ def check(profile, cli):
         live = command('get', 'sound')
         assert live == dbus('Get', 'sound') and live['error'] is None, live
         assert live['system']['default_output'] == 'remya_api_a'
-        assert live['system']['default_input'] == 'remya_api_a.monitor'
-        for name, expected in [('remya_api_b', 27), ('remya_api_b.monitor', 31)]:
+        assert live['system']['default_input'] == 'remya_api_mic_a'
+        for name, expected in [('remya_api_b', 27), ('remya_api_mic_b', 31)]:
             device = next(d for d in live['system']['devices'] if d['name'] == name)
             assert not device['preferences']['muted'], device
             assert abs(max(device['preferences']['channels']) * 100 / 65536 - expected) < 0.01
@@ -126,7 +144,7 @@ def check(profile, cli):
         # Restart only the private Settings service, retaining the live audio server.
         service.terminate()
         service.wait(timeout=5)
-        start(str(ROOT / f'target/{profile}/remyad'))
+        start(str(TARGET / profile / 'remyad'))
         wait(ready)
         assert command('get', 'sound')['system'] == live['system']
         assert not config.exists(), config
@@ -142,7 +160,7 @@ def main():
         return
     profile = sys.argv[1] if len(sys.argv) > 1 else 'debug'
     assert profile in ('debug', 'release')
-    cli = ROOT / 'target/release/remya'
+    cli = TARGET / 'release/remya'
     assert cli.exists(), 'Compile target/release/remya first'
     with tempfile.TemporaryDirectory(prefix='remya-sound-api-') as tmp:
         env = _smoke.isolated_env(

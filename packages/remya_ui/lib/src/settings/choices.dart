@@ -130,11 +130,13 @@ class SettingsChoiceOption<T> {
     required this.value,
     required this.label,
     this.leadingIcon,
+    this.enabled = true,
   });
 
   final T value;
   final String label;
   final Widget? leadingIcon;
+  final bool enabled;
 }
 
 /// A [MenuAnchor]-backed solid dropdown button with MD3E popup menu items.
@@ -251,7 +253,7 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
           _ChoiceMenuItem<T>(
             option: option,
             selected: option.value == widget.selected,
-            onPressed: widget.onSelected == null
+            onPressed: widget.onSelected == null || !option.enabled
                 ? null
                 : () {
                     if (option.value != widget.selected) {
