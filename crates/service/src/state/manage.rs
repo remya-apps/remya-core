@@ -60,7 +60,7 @@ impl State {
         if feature == language::FEATURE {
             return match self.language.resolve(source)? {
                 Some(values) => {
-                    let written = self.request(Request::Language { values }).map(|_| ());
+                    let written = self.request::<()>(Request::Language { values });
                     self.language.finish(written)
                 }
                 None => Ok(self.language.state()),
@@ -103,25 +103,11 @@ impl State {
         match feature {
             "appearance" => return self.appearance.resolve(source),
             "date-time" => {
-                self.refresh_date()?;
+                let observed = self.refresh_date()?;
                 if source == "system" {
-                    let state = clock::read_date_time()?;
-                    self.save_date(state, &["timezone", "ntp", "time_servers"])?;
+                    self.save_date(observed, &["timezone", "ntp", "time_servers"])?;
                 } else {
-                    let saved = self.saved.clone();
-                    self.set(ZONE, saved["timezone"].as_str().unwrap())?;
-                    if self.date["time_servers"] != saved["time_servers"] {
-                        self.set(AUTO, "true")?;
-                        self.set(SERVERS, &saved["time_servers"].to_string())?;
-                    }
-                    self.set(
-                        AUTO,
-                        if saved["ntp"] == true {
-                            "true"
-                        } else {
-                            "false"
-                        },
-                    )?;
+                    self.resolve_saved_date(observed)?;
                 }
             }
             _ => return Err(invalid("Unknown feature")),

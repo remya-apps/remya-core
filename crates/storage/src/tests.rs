@@ -176,6 +176,7 @@ struct FakeProcess {
     removed: Mutex<bool>,
     cache_dir: Option<PathBuf>,
     orphan_names: Option<&'static str>,
+    remaining_orphan_names: String,
 }
 impl Process for FakeProcess {
     fn run(&self, program: &str, args: &[&str]) -> Result<String, String> {
@@ -192,7 +193,7 @@ impl Process for FakeProcess {
                 *self.removed.lock().unwrap() = true;
                 Ok(String::new())
             }
-            ["-Qdtq"] if *self.removed.lock().unwrap() => Ok(String::new()),
+            ["-Qdtq"] if *self.removed.lock().unwrap() => Ok(self.remaining_orphan_names.clone()),
             ["-Qdtq"] => Ok(self.orphan_names.unwrap_or("orphan\n").into()),
             ["-Qi", "--", "orphan"] => {
                 Ok("Name : orphan\nVersion : 1.0-1\nInstalled Size : 1.5 MiB\n".into())

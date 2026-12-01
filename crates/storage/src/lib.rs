@@ -514,7 +514,7 @@ impl Storage {
     }
     pub fn start_privileged(
         &self,
-        work: impl FnOnce() -> Result<Value, String> + Send + 'static,
+        work: impl FnOnce() -> Result<(), String> + Send + 'static,
     ) -> Result<Value, String> {
         self.launch(move |s| {
             work()?;

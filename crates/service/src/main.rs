@@ -506,6 +506,7 @@ fn run() -> Result<(), String> {
         if let Ok(mut state) = polling.try_lock() {
             state.reap_gui();
             if state.reap_authorization() {
+                signal(&poll_bus, "date-time", &state.date_state());
                 signal(&poll_bus, "hostname", &state.hostname_state());
             }
             expired = state.display.pending_expired();

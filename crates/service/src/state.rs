@@ -1,10 +1,11 @@
+mod date_reconcile;
 mod get;
 mod manage;
 mod search;
 mod set;
 
 use crate::paths::Roots;
-use crate::privileged::{Request, Session};
+use crate::privileged::{Request, STOPPED, Session};
 use crate::shared_tables::{BACKUP_EXPORT, BACKUP_RESTORE, CONTRAST, MODE, STYLE, THEME};
 use gio::glib::{Variant, variant::ToVariant};
 use gio::prelude::AppInfoExt;
@@ -134,6 +135,7 @@ pub struct State {
     saved: Value,
     pub theme_error: Option<String>,
     pub date_error: Option<String>,
+    date_reconcile_error: Option<String>,
     pub display: DisplayManager<Hyprctl>,
     pub night_light: NightLight<RealSunset>,
     fonts: FontManager<RealFontconfig>,
@@ -242,6 +244,7 @@ impl State {
             saved: Value::Null,
             theme_error: None,
             date_error: None,
+            date_reconcile_error: None,
             auth_error: None,
             privileged: None,
             gui: None,
@@ -293,7 +296,7 @@ impl State {
     pub fn accent_state(&self) -> Value {
         self.requests.background.lock().unwrap().accent_state()
     }
-    fn refresh_date(&mut self) -> Result<(), String> {
+    fn refresh_date(&mut self) -> Result<clock::DateTimeState, String> {
         let observed = clock::read_date_time()?;
         let actual = prefs(&observed);
         let file = self.date_file();
@@ -326,20 +329,17 @@ impl State {
             return Err("Invalid saved date/time preferences".into());
         }
         self.saved = saved;
-        self.set_date(observed)?;
-        Ok(())
+        self.set_date(&observed)?;
+        Ok(observed)
     }
-    fn set_date(&mut self, state: clock::DateTimeState) -> Result<(), String> {
-        let actual = prefs(&state);
-        let mut map = serde_json::to_value(&state).map_err(|e| e.to_string())?;
+    fn set_date(&mut self, state: &clock::DateTimeState) -> Result<(), String> {
+        let actual = prefs(state);
+        let mut map = serde_json::to_value(state).map_err(|e| e.to_string())?;
         map["unix_micros"] = json!(state.unix_micros.to_string());
         map["saved_timezone"] = self.saved["timezone"].clone();
         map["saved"] = self.saved.clone();
         map["conflict"] = json!(actual != self.saved);
         map["restart_suggested"] = json!(self.restart_suggested);
-        map["authorized"] = json!(self.privileged.is_some());
-        map["authorizing"] =
-            json!(self.auth_attempted && self.privileged.is_none() && self.auth_error.is_none());
         self.date = map;
         Ok(())
     }
@@ -354,8 +354,9 @@ impl State {
         write(&self.date_file(), &file)?;
         self.saved = next;
         self.date_error = None;
-        self.set_date(state)?;
-        Ok(self.date.clone())
+        self.date_reconcile_error = None;
+        self.set_date(&state)?;
+        Ok(self.date_state())
     }
     pub fn begin_authorization(&mut self) -> bool {
         if self.auth_attempted {
@@ -410,15 +411,26 @@ impl State {
         };
         self.uninstalling = true;
         Ok(move || match session {
-            Some(shared) => shared
-                .try_lock()
-                .map_err(|_| "Busy:Another authorized operation is running")?
-                .call(&Request::Uninstall { removal }),
+            Some(shared) => {
+                let response = json!({"removed":removal.id});
+                shared
+                    .try_lock()
+                    .map_err(|_| "Busy:Another authorized operation is running")?
+                    .call::<()>(&Request::Uninstall { removal })?;
+                Ok(response)
+            }
             None => applications::uninstall(&removal, false),
         })
     }
 
-    fn request(&mut self, request: Request) -> Result<Value, String> {
+    fn request<T: serde::de::DeserializeOwned>(&mut self, request: Request) -> Result<T, String> {
+        self.with_privileged(|session| session.call(&request))
+    }
+
+    fn with_privileged<T>(
+        &mut self,
+        run: impl FnOnce(&mut Session) -> Result<T, String>,
+    ) -> Result<T, String> {
         if self.updates.busy() {
             return Err("Busy:Wait for the system update operation to finish".into());
         }
@@ -434,15 +446,19 @@ impl State {
         let mut session = shared
             .try_lock()
             .map_err(|_| "Busy:Another authorized operation is running")?;
-        let result = session.call(&request);
+        let result = if session.is_alive() {
+            run(&mut session)
+        } else {
+            Err(STOPPED.into())
+        };
         if !session.is_alive() {
             self.privileged = None;
-            self.auth_error = Some("Privileged service stopped; close and reopen the Settings window to authorize again".into());
+            self.auth_error = Some(STOPPED.into());
         }
         result
     }
     fn privileged(&mut self, request: Request) -> Result<clock::DateTimeState, String> {
-        serde_json::from_value(self.request(request)?).map_err(|e| e.to_string())
+        self.request(request)
     }
     pub fn hostname_state(&self) -> Value {
         let mut value = self.hostname.state();
@@ -452,18 +468,24 @@ impl State {
         value
     }
     fn rename_hostname(&mut self, name: &str, expected: String) -> Result<Value, String> {
-        let result = self
-            .request(Request::Hostname {
-                expected_static: expected,
-                hostname: name.into(),
-            })
-            .and_then(|value| serde_json::from_value(value).map_err(|e| e.to_string()));
+        let result = self.request(Request::Hostname {
+            expected_static: expected,
+            hostname: name.into(),
+        });
         self.hostname.finish(name, result)?;
         Ok(self.hostname_state())
     }
     pub fn date_state(&self) -> Value {
         let mut date = self.date.clone();
-        date["error"] = json!(self.date_error.as_ref().or(self.auth_error.as_ref()));
+        date["authorized"] = json!(self.privileged.is_some());
+        date["authorizing"] =
+            json!(self.auth_attempted && self.privileged.is_none() && self.auth_error.is_none());
+        date["error"] = json!(
+            self.date_error
+                .as_ref()
+                .or(self.date_reconcile_error.as_ref())
+                .or(self.auth_error.as_ref())
+        );
         date
     }
     pub fn configuration(&self) -> Value {
@@ -539,7 +561,7 @@ impl State {
                 )
             }
             "Restart" => {
-                self.request(Request::Restart {})?;
+                self.request::<()>(Request::Restart {})?;
                 Ok(json!({"restarting":true}))
             }
             "Close" => {
@@ -634,7 +656,7 @@ impl State {
         });
         if dead {
             self.privileged = None;
-            self.auth_error = Some("Privileged service stopped; close and reopen the Settings window to authorize again".into());
+            self.auth_error = Some(STOPPED.into());
         }
         dead
     }
@@ -662,6 +684,7 @@ impl State {
             self.gui = None;
         }
         if self.gui.is_none() {
+            self.reap_authorization();
             if self.privileged.is_none() && self.auth_error.is_some() {
                 self.auth_attempted = false;
                 self.auth_error = None;

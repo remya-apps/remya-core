@@ -9,6 +9,7 @@ mod ntp_config_write;
 mod persistent;
 
 pub mod language;
+pub use ntp_config::validate_servers as validate_time_servers;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct DateTimeState {

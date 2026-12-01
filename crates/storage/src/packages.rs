@@ -118,13 +118,21 @@ pub(crate) fn installed_packages(text: &str) -> Result<Vec<InstalledPackage>, St
         .map(installed)
         .collect()
 }
-pub fn orphans(process: &dyn Process) -> Result<Vec<InstalledPackage>, String> {
+fn orphan_names(process: &dyn Process) -> Result<String, String> {
     let output = process.run("/usr/bin/pacman", &["-Qdtq"])?;
-    let names = output.lines().filter(|s| !s.is_empty()).collect::<Vec<_>>();
-    if names.iter().any(|name| !valid_name(name)) {
+    if output
+        .lines()
+        .any(|name| !name.is_empty() && !valid_name(name))
+    {
         return Err(invalid("Invalid package name from pacman"));
     }
-    if names.is_empty() {
+    Ok(output)
+}
+
+pub fn orphans(process: &dyn Process) -> Result<Vec<InstalledPackage>, String> {
+    let output = orphan_names(process)?;
+    let mut names = output.lines().filter(|s| !s.is_empty()).peekable();
+    if names.peek().is_none() {
         return Ok(Vec::new());
     }
     let mut args = vec!["-Qi", "--"];
@@ -196,7 +204,7 @@ pub fn validate_packages(request: &[Package], current: &[InstalledPackage]) -> R
     }
     Ok(())
 }
-pub fn clean_cache(process: &dyn Process, keep: u8, uninstalled: bool) -> Result<Value, String> {
+pub fn clean_cache(process: &dyn Process, keep: u8, uninstalled: bool) -> Result<(), String> {
     validate_keep(keep)?;
     if process.locked() {
         return Err("Conflict:Pacman database is locked".into());
@@ -205,9 +213,9 @@ pub fn clean_cache(process: &dyn Process, keep: u8, uninstalled: bool) -> Result
     if uninstalled {
         process.run("/usr/bin/paccache", &["-r", "-u", "-k", "0"])?;
     }
-    cache(process)
+    Ok(())
 }
-pub fn remove_packages(process: &dyn Process, packages: &[Package]) -> Result<Value, String> {
+pub fn remove_packages(process: &dyn Process, packages: &[Package]) -> Result<(), String> {
     if process.locked() {
         return Err("Conflict:Pacman database is locked".into());
     }
@@ -215,12 +223,12 @@ pub fn remove_packages(process: &dyn Process, packages: &[Package]) -> Result<Va
     let mut args = vec!["-R", "--noconfirm", "--"];
     args.extend(packages.iter().map(|p| p.name.as_str()));
     process.run("/usr/bin/pacman", &args)?;
-    let remaining = orphans(process)?;
+    let remaining = orphan_names(process)?;
     if packages
         .iter()
-        .any(|p| remaining.iter().any(|q| q.name == p.name))
+        .any(|p| remaining.lines().any(|name| name == p.name))
     {
         return Err("Conflict:Package removal readback failed".into());
     }
-    Ok(json!({"packages":remaining}))
+    Ok(())
 }

@@ -50,8 +50,7 @@ impl State {
             }
             "date-time" | ZONE | MANUAL | AUTO | SYNC | SERVERS => {
                 self.refresh_date()?;
-                let mut v = self.date.clone();
-                v["error"] = json!(self.date_error.as_ref().or(self.auth_error.as_ref()));
+                let mut v = self.date_state();
                 if key != "date-time" {
                     v["id"] = json!(key);
                     v["availability"] = json!("available");

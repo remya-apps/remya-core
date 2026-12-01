@@ -347,6 +347,11 @@ cause rollback rather than claimed success. Per-interface NTP servers may also
 participate according to systemd policy. Server changes require automatic time to
 be enabled and do not require a system reboot.
 
+Applying saved date/time preferences keeps the saved target intact while the
+helper changes the live clock policy. If updating the servers fails after a
+temporary switch to automatic time, Core attempts to restore the previous
+live settings and reports any restoration failure.
+
 ```sh
 remya set date-time.db451de3 true
 remya set date-time.098d06ec sync
@@ -598,6 +603,11 @@ D-Bus activation does not. The privileged Rust helper uses inherited stdin/stdou
 a finite typed command whitelist and 64 KiB frames. EOF terminates it. Failed or
 canceled authorization remains visible; closing and reopening permits another
 explicit attempt. A dead helper is never silently restarted by a write.
+
+Settings authorization uses the root-owned packaged daemon or the fixed
+source-install helper described in [Build and install](xdg-layout.md#build-and-install).
+A broken pipe or malformed reply ends that helper session so the next
+operation cannot consume a previous operation's response.
 
 ## System information
 

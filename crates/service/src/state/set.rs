@@ -90,7 +90,7 @@ impl State {
         }
         if language::is_setting(key) {
             let values = self.language.plan(key, value)?;
-            let written = self.request(Request::Language { values }).map(|_| ());
+            let written = self.request(Request::Language { values });
             return self.language.finish(written);
         }
         if startup::IDS.contains(&key) {

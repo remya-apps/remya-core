@@ -50,11 +50,12 @@ fn privileged_commands_are_fixed_and_read_back() {
     file(&t.0.join("cached.pkg.tar.zst"), b"cache");
     let process = FakeProcess {
         cache_dir: Some(t.0.clone()),
+        remaining_orphan_names: (0..4_000)
+            .map(|i| format!("remaining-orphan-{i}\n"))
+            .collect(),
         ..Default::default()
     };
-    let state = packages::clean_cache(&process, 2, true).unwrap();
-    assert_eq!(state["files"], 1);
-    assert_eq!(state["bytes"], 5);
+    packages::clean_cache(&process, 2, true).unwrap();
     let calls = process.calls.lock().unwrap();
     assert!(calls.contains(&(
         "/usr/bin/paccache".into(),
@@ -64,15 +65,21 @@ fn privileged_commands_are_fixed_and_read_back() {
         "/usr/bin/paccache".into(),
         vec!["-r".into(), "-u".into(), "-k".into(), "0".into()]
     )));
+    assert_eq!(calls.len(), 2);
     drop(calls);
+    let state = packages::cache(&process).unwrap();
+    assert_eq!(state["files"], 1);
+    assert_eq!(state["bytes"], 5);
     let selected = [packages::Package {
         name: "orphan".into(),
         version: "1.0-1".into(),
     }];
-    assert_eq!(
-        packages::remove_packages(&process, &selected).unwrap()["packages"],
-        json!([])
-    );
+    packages::remove_packages(&process, &selected).unwrap();
+    let calls = process.calls.lock().unwrap();
+    assert_eq!(calls.last().unwrap().1, ["-Qdtq"]);
+    assert_eq!(calls.iter().filter(|(_, args)| args[0] == "-Qi").count(), 1);
+    drop(calls);
+    assert_eq!(packages::orphans(&process).unwrap().len(), 4_000);
     assert!(
         payload::<packages::RemovePackages>(
             r#"{"packages":[{"name":"orphan","version":"1","bytes":2}]}"#

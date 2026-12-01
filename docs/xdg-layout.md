@@ -120,6 +120,13 @@ for `@REMYAD@` and `SystemdService=top.remya.core.service`. The user unit at
 reloads systemd, enables and restarts it. It installs no Settings GUI files and
 never modifies the old `remya_settings` install.
 
+For Settings operations that require administrator authorization, the system
+package supplies a root-owned `/usr/lib/remya-core/remyad`. For a source
+installation, run `sudo python tool/install.py --privileged-helper` after
+building the release daemon and when updating it. This installs
+`/usr/local/libexec/remya-core-privileged`. Settings uses the existing polkit
+prompt when it opens. Read-only clients need only the per-user installation.
+
 The optional root updater is installed separately with
 `sudo python tool/install_system_updater.py`, using `target/release/remya-core-update`
 as its source. Normal Core installation does not request root privileges.

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Install the Core release binaries without changing feature configuration."""
+import argparse
 import os
 from pathlib import Path
-import shutil
 import shlex
+import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -11,6 +13,7 @@ APP_ID = "remya_core"
 PACKAGE = "top.remya.Core1"
 UNIT = "top.remya.core.service"
 BINARIES = ("remyad", "remya-core-update", "remya")
+PRIVILEGED_HELPER = Path("/usr/local/libexec/remya-core-privileged")
 
 
 # Packaged first, then the source install (see crates/updates/src/updater.rs).
@@ -74,6 +77,32 @@ def bundle_running(destination):
     return False
 
 
+def install_privileged_helper(root):
+    if os.geteuid() != 0:
+        raise SystemExit("Run with sudo: sudo python tool/install.py --privileged-helper")
+    source = root / "target/release/remyad"
+    if not source.is_file():
+        raise SystemExit("Run cargo build --release -p remya_service first")
+    for directory in reversed(PRIVILEGED_HELPER.parents):
+        if directory == PRIVILEGED_HELPER.parent:
+            directory.mkdir(mode=0o755, exist_ok=True)
+        info = directory.lstat()
+        if info.st_uid != 0 or not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o022:
+            raise SystemExit(f"Unsafe privileged helper directory: {directory}")
+    with tempfile.TemporaryDirectory(
+        prefix=".remya-core-privileged-", dir=PRIVILEGED_HELPER.parent
+    ) as temporary:
+        staging = Path(temporary) / "remyad"
+        with source.open("rb") as original, staging.open("wb") as copy:
+            shutil.copyfileobj(original, copy)
+            os.fchown(copy.fileno(), 0, 0)
+            os.fchmod(copy.fileno(), 0o755)
+            copy.flush()
+            os.fsync(copy.fileno())
+        staging.replace(PRIVILEGED_HELPER)
+    print(f"Installed {PRIVILEGED_HELPER}")
+
+
 def install(root, environment):
     data = data_home(environment).resolve()
     source = root / "target/release"
@@ -126,9 +155,19 @@ def install(root, environment):
     print(f"Installed {PACKAGE} in {destination}")
     print(f"Command: {command} (add ~/.local/bin to PATH if needed)")
     print(f"Service: {UNIT} starts with the graphical session")
+    if not Path("/usr/lib/remya-core/remyad").is_file():
+        print("Settings authorization: run sudo python tool/install.py --privileged-helper after building or updating Core")
     if not any(Path(path).is_file() for path in UPDATERS):
         print("System updates: run sudo python tool/install_system_updater.py once to install the root updater")
 
 
 if __name__ == "__main__":
-    install(Path(__file__).resolve().parents[1], os.environ)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--privileged-helper", action="store_true", help="only install the root-owned Settings helper"
+    )
+    root = Path(__file__).resolve().parents[1]
+    if parser.parse_args().privileged_helper:
+        install_privileged_helper(root)
+    else:
+        install(root, os.environ)

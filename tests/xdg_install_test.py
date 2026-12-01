@@ -2,7 +2,9 @@
 import importlib.util
 import os
 from pathlib import Path
+import stat
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -118,6 +120,47 @@ class SystemUpdaterTest(unittest.TestCase):
         if os.geteuid() != 0:
             with self.assertRaisesRegex(SystemExit, 'sudo'):
                 module.main(ROOT, {})
+
+
+class PrivilegedHelperTest(unittest.TestCase):
+    def test_helper_install_requires_root_controlled_directories(self):
+        installer = load_installer(ROOT)
+        self.assertEqual(installer.PRIVILEGED_HELPER, Path('/usr/local/libexec/remya-core-privileged'))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / 'target/release/remyad'
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b'current build')
+            helper = root / 'local/libexec/remya-core-privileged'
+            helper.parent.mkdir(parents=True)
+            existing = root / 'unrelated'
+            existing.write_bytes(b'unchanged')
+            helper.symlink_to(existing)
+            trusted = SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o755)
+            with patch.object(installer, 'PRIVILEGED_HELPER', helper):
+                with patch.object(os, 'geteuid', return_value=1000):
+                    with self.assertRaisesRegex(SystemExit, 'sudo'):
+                        installer.install_privileged_helper(root)
+                with patch.object(os, 'geteuid', return_value=0), patch.object(os, 'fchown') as chown:
+                    for untrusted in [
+                        SimpleNamespace(st_uid=1000, st_mode=stat.S_IFDIR | 0o755),
+                        SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o775),
+                        SimpleNamespace(st_uid=0, st_mode=stat.S_IFLNK | 0o755),
+                    ]:
+                        with patch.object(Path, 'lstat', autospec=True, side_effect=(
+                            lambda path: untrusted if path == helper.parent.parent else trusted
+                        )):
+                            with self.assertRaisesRegex(SystemExit, 'Unsafe privileged helper directory'):
+                                installer.install_privileged_helper(root)
+                    chown.assert_not_called()
+                    self.assertTrue(helper.is_symlink())
+                    with patch.object(Path, 'lstat', return_value=trusted):
+                        installer.install_privileged_helper(root)
+                    self.assertEqual(chown.call_args.args[1:], (0, 0))
+            self.assertFalse(helper.is_symlink())
+            self.assertEqual(helper.read_bytes(), b'current build')
+            self.assertEqual(stat.S_IMODE(helper.stat().st_mode), 0o755)
+            self.assertEqual(existing.read_bytes(), b'unchanged')
 
 
 if __name__ == '__main__':

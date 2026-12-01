@@ -37,22 +37,28 @@ x86_64 package. For example:
 paru -S remya-core-bin
 ```
 
-The AUR packages include the privileged system updater and its polkit rule.
+The AUR packages include the Settings authorization helper, the system updater
+and the updater's polkit rule.
 See [System updates](docs/updates.md#system-setup) for details.
 
 ### Linux x86_64 release archive
 
-Download the archive and `SHA256SUMS` from [GitHub Releases](https://github.com/remyhuang03/remya-core/releases):
+Download one Linux x86_64 archive and its `SHA256SUMS` into an empty directory.
+Use an archive whose installer supports `--privileged-helper` for Settings
+authorization. [GitHub Releases](https://github.com/remyhuang03/remya-core/releases)
 
 ```bash
 sha256sum -c SHA256SUMS
-tar --zstd -xf remya_core-0.2.0-linux-x86_64.tar.zst
-cd remya_core-0.2.0-linux-x86_64
+tar --zstd -xf ./remya_core-*-linux-x86_64.tar.zst
+cd ./remya_core-*-linux-x86_64
+sudo python tool/install.py --privileged-helper
 python tool/install.py
 ```
 
-The installer adds the `remya` command, D-Bus activation and a user service that
-starts with the graphical session. Enable the optional system updater separately
+The administrator command installs the helper Settings uses for authorized
+system changes. Run it again when upgrading Core. The user installer adds the
+`remya` command, D-Bus activation and a user service that starts with the
+graphical session. Enable the optional system updater separately
 when installing outside the system package manager. See
 [build, installation and migration instructions](docs/xdg-layout.md).
 
