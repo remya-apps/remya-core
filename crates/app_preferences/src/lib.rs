@@ -275,8 +275,15 @@ impl Store {
         for app in self.apps.values() {
             let r = &app.registration;
             for page in &r.pages {
-                let text = format!("{} {} {}", r.title, page.title, page.keywords.join(" "))
-                    .to_lowercase();
+                let text = format!(
+                    "{} {} {} {} {}",
+                    r.id,
+                    r.title,
+                    page.id,
+                    page.title,
+                    page.keywords.join(" ")
+                )
+                .to_lowercase();
                 if terms.iter().all(|term| text.contains(term)) {
                     found.push(json!({"id":page.id,"title":page.title,"app":r.id,"page":page.id}));
                 }
@@ -284,7 +291,9 @@ impl Store {
             for (key, setting) in &r.settings {
                 let page = r.pages.iter().find(|p| p.id == setting.page).unwrap();
                 let text = format!(
-                    "{} {} {} {}",
+                    "{}.{key} {} {} {} {} {}",
+                    r.id,
+                    page.id,
                     r.title,
                     setting.title,
                     setting.keywords.join(" "),

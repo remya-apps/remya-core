@@ -146,10 +146,12 @@ class AdvancedSection extends StatelessWidget {
     required this.storageKey,
     required this.child,
     this.title = 'Advanced',
+    this.initiallyExpanded = false,
     this.subtitle,
     this.icon = Icons.tune_rounded,
   });
   final Key storageKey;
+  final bool initiallyExpanded;
   final Widget child;
   final String title;
   final String? subtitle;
@@ -169,6 +171,7 @@ class AdvancedSection extends StatelessWidget {
         clipBehavior: .antiAlias,
         child: ExpansionTile(
           key: storageKey,
+          initiallyExpanded: initiallyExpanded,
           tilePadding: const .symmetric(horizontal: 20, vertical: 6),
           shape: shape,
           collapsedShape: shape,

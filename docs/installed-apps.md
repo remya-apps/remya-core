@@ -26,7 +26,7 @@ Native removal is `pacman -R --noconfirm -- <owned-package>`, through the existi
 
 Flatpak removal uses an exact app ref with `--app --noninteractive --assumeyes --no-related`, omits `--delete-data`, and verifies inventory readback. User installations run without elevation; system installations use the authorized helper. Removal may take longer than ordinary reads; the Dart client allows five minutes for this operation. Package scripts run under the package manager's normal policy.
 
-Manual installations remain visible with an explanation and disabled uninstall. Permissions, repair, and reset remain unavailable previews. This implementation does not delete launchers as a substitute for uninstalling an application.
+Manual installations remain visible with an explanation and disabled uninstall. Application details and package-manager removal are available from each inventory row.
 
 ## Verification
 

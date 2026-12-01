@@ -1,10 +1,21 @@
 //! Get dispatcher: feature states, setting values, catalog and lookups.
 use super::*;
+use remya_storage::search_index;
 
 impl State {
     pub(super) fn get(&mut self, key: &str) -> Result<Value, String> {
         match key {
-            "theme" => self.requests.theme.lock().unwrap().read(),
+            "theme" | BACKUP_EXPORT => self.requests.theme.lock().unwrap().read(),
+            BACKUP_RESTORE => {
+                let mut control = self
+                    .controls()
+                    .into_iter()
+                    .find(|c| c["id"] == key)
+                    .ok_or_else(|| invalid("Unknown setting"))?
+                    .clone();
+                control["value"] = json!({"preview_method": "PreviewThemeBackup"});
+                Ok(control)
+            }
             "appearance" => {
                 self.appearance.refresh();
                 Ok(self.appearance.state())
@@ -131,6 +142,9 @@ impl State {
             "airplane" => remya_network::airplane::read(&self.bluetooth),
             "proxy" => Ok(self.proxy.read()),
             _ if remya_network::proxy::IDS.contains(&key) => self.proxy.get(key),
+            _ if key == search_index::ID || search_index::IDS.contains(&key) => {
+                Ok(search_index::get(key))
+            }
             remya_network::airplane::ENABLED | remya_network::airplane::WIFI => {
                 let state = remya_network::airplane::read(&self.bluetooth)?;
                 let value = if key == remya_network::airplane::ENABLED {
@@ -284,7 +298,7 @@ impl State {
             _ if key.starts_with("external-tools:") => {
                 applications::external_tools::read(&key[15..])
             }
-            _ if applications::external_tools::IDS.contains(&key) => {
+            _ if applications::external_tools::is_setting(key) => {
                 applications::external_tools::read_setting(key)
             }
             "account-information" => self.account_information(),
@@ -385,7 +399,11 @@ impl State {
                 v["pages"] = json!(
                     pages
                         .iter()
-                        .map(|p| json!({"id":p["id"],"title":p["title"],"category":p["category"]}))
+                        .map(|p| json!({
+                            "id": p["id"], "title": p["title"], "category": p["category"],
+                            "availability": p["availability"], "reason": p["reason"],
+                            "description": p["description"], "preview": p["preview"]
+                        }))
                         .collect::<Vec<_>>()
                 );
                 // Summaries omit controls, so clients cannot count coverage themselves.

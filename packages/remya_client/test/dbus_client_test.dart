@@ -179,6 +179,7 @@ void main() {
           ('Manage', ['display']),
           ('Set', ['themes.material-theme-mode', 'dark']),
           ('Replace', ['remya-bar.pos', '"top"', 'rev1']),
+          ('PreviewThemeBackup', ['{}']),
           ('OpenApp', ['remya-bar', 'general']),
           ('List', ['']),
           ('Search', ['accent']),

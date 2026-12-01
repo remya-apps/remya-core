@@ -17,6 +17,9 @@ const usage = '''Usage: remya <command> [arguments]
   passkey-list <device-id>           List passkeys on a security key
   passkey-delete <device-id> <id>     Delete one passkey from a security key
   replace <setting-id> <json|-> <revision>  Save an app preference if unchanged
+  theme-backup-preview <json|->       Validate a theme backup and print a restore review
+  get backup.configuration-export    Export the shared Material theme as JSON
+  set backup.configuration-restore <json|->  Restore a reviewed theme backup
   open-app <app> [page]              Open registered application settings
   install-appimage <path>            Install an AppImage and show its progress in Settings
   list                               List all controls and availability
@@ -33,6 +36,14 @@ const usage = '''Usage: remya <command> [arguments]
 
 All successful commands print JSON. Writes use the same backend as the GUI.
 ''';
+
+Future<String> _readThemeBackupInput() async {
+  try {
+    return await readThemeBackup(stdin);
+  } on FormatException catch (error) {
+    throw ArgumentError(error.message);
+  }
+}
 
 Future<void> main(List<String> arguments) async {
   if (arguments.isEmpty || arguments.singleOrNull == '--help') {
@@ -123,6 +134,7 @@ Future<void> main(List<String> arguments) async {
       'manage': 'Manage',
       'set': 'Set',
       'replace': 'Replace',
+      'theme-backup-preview': 'PreviewThemeBackup',
       'open-app': 'OpenApp',
       'list': 'List',
       'search': 'Search',
@@ -136,9 +148,10 @@ Future<void> main(List<String> arguments) async {
     final method = methods[command];
     if (method == null) throw ArgumentError('Unknown command: $command');
     // Passwords stay out of the process list by arriving on stdin.
-    final values =
-        {'google-tasks', 'google-calendar'}.contains(command) &&
-            args.singleOrNull == '-'
+    final values = command == 'theme-backup-preview' && args.singleOrNull == '-'
+        ? [await _readThemeBackupInput()]
+        : {'google-tasks', 'google-calendar'}.contains(command) &&
+              args.singleOrNull == '-'
         ? [(await utf8.decoder.bind(stdin).join()).trim()]
         : command == 'open' && args.isEmpty
         ? ['home']
@@ -149,7 +162,9 @@ Future<void> main(List<String> arguments) async {
               args[1] == '-'
         ? [
             args[0],
-            (await utf8.decoder.bind(stdin).join()).trim(),
+            command == 'set' && args[0] == themeBackupRestoreSettingId
+                ? await _readThemeBackupInput()
+                : (await utf8.decoder.bind(stdin).join()).trim(),
             ...args.skip(2),
           ]
         : args;

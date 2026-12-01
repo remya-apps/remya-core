@@ -137,12 +137,6 @@ fn catalog_parity_bounds_and_unknown_operations() {
         assert!(!state.requests.is_app_setting(id), "{id}");
     }
     assert!(state.execute("Get", &["unknown".into()]).is_err());
-    assert!(
-        state
-            .execute("Set", &["night-light.50840111".into(), "Set hours".into()])
-            .unwrap_err()
-            .starts_with("Unavailable:")
-    );
 }
 
 #[test]

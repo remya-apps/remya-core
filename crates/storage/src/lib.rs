@@ -3,6 +3,7 @@ pub mod cleanup;
 pub mod disks;
 pub mod packages;
 pub mod scan;
+pub mod search_index;
 use cleanup::{Prefs, Trash};
 use disks::Disks;
 use packages::Process;

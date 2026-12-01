@@ -50,7 +50,9 @@
        Changed language. Get keyboard-layouts lists xkeyboard-config layouts; the input options
        language.keyboard-layouts ([{layout,variant}]) and language.keyboard-options (XKB options)
        use Set/Resolve input. -->
-  <!-- Sound: Get("sound") / Get("sound.*"), Set("sound.*", JSON); Changed("sound", state). -->
+  <!-- Sound: Get("sound") / Get("sound.*"), Set("sound.*", JSON); Changed("sound", state).
+       Set sound.pipewire-profile takes {card,profile}; sound.pipewire-port takes {direction,name,port}.
+       Get sound reports live card profiles and device ports. -->
   <!-- Cameras: Get cameras/cameras.*, Set cameras.* with JSON camera/serial/value;
        Resolve cameras:<node.name> system|settings; Changed cameras. Preview frames stay GUI-local. -->
   <!-- Touchscreen: Get input includes touchscreens, touch_displays and touch_error.
@@ -78,6 +80,9 @@
        Worker operations return busy state; Changed storage and cleanup report completion/errors.
        Package operations use the existing authorized private helper, never the system updater.
        See docs/public-api.md and docs/storage.md for payload bounds and deletion semantics. -->
+  <!-- Search indexing: Get search-index reads configured LocalSearch roots and writability.
+       Set search-index.add-folder {path,recursive}; search-index.remove-folder {entry,recursive}.
+       Both return the new state and emit Changed search-index. -->
   <interface name="top.remya.Core1">
     <!-- theme returns shared style_variant, theme_mode and contrast. Get/Set
          themes.material-contrast supports standard|medium|high. Ordinary shared theme
@@ -103,7 +108,7 @@
          Native/system uninstall uses the authorized private helper; manual entries reject uninstall.
          Get appimages reads the AppImage library; appimages.* Set values are documented in docs/public-api.md.
          Changed topics background, accent, fonts, default-apps, installed-apps and appimages report updates. -->
-    <!-- external-tools:time/system/appearance lists installed external applications.
+    <!-- external-tools:time/system/appearance/accessibility lists installed external applications.
          Set system-more.localsend with open launches /usr/bin/localsend.
          Set the catalog tool ID with open launches only its fixed ordinary-user executable.
          input-method-tools lists installed input-method configurators. Set time-more.fcitx5 or
@@ -173,6 +178,13 @@
       <arg name="id" type="s" direction="in"/>
       <arg name="value" type="s" direction="in"/>
       <arg name="revision" type="s" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <!-- Get backup.configuration-export exports the theme. Preview validates
+         it and returns {current,backup}; Set backup.configuration-restore
+         compares and atomically applies that review. -->
+    <method name="PreviewThemeBackup">
+      <arg name="backup" type="s" direction="in"/>
       <arg type="s" direction="out"/>
     </method>
     <method name="OpenApp">

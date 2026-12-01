@@ -1,5 +1,6 @@
 //! Set dispatcher: validates availability and routes writes to each feature.
 use super::*;
+use remya_storage::search_index;
 
 impl State {
     pub(super) fn set(&mut self, key: &str, value: &str) -> Result<Value, String> {
@@ -27,6 +28,19 @@ impl State {
         if control["availability"] != "available" {
             return Err(format!("Unavailable:{}", control["reason"]));
         }
+        if key == BACKUP_RESTORE {
+            let theme = self
+                .requests
+                .theme
+                .lock()
+                .unwrap()
+                .restore_theme_backup(value)?;
+            self.theme_error = None;
+            return Ok(theme);
+        }
+        if key == BACKUP_EXPORT {
+            return Err(invalid("Use Get to export the theme backup."));
+        }
         if printers::IDS.contains(&key) {
             return self.printers.set(key, value);
         }
@@ -52,6 +66,9 @@ impl State {
         }
         if remya_network::proxy::IDS.contains(&key) {
             return self.proxy.set(key, value);
+        }
+        if search_index::IDS.contains(&key) {
+            return search_index::set(key, value);
         }
         if remya_bluetooth::is_setting(key) {
             return self.bluetooth.set(key, value);
@@ -143,7 +160,7 @@ impl State {
         if applications::appimages::is_setting(key) {
             return self.appimages.set(key, value);
         }
-        if applications::external_tools::IDS.contains(&key) {
+        if applications::external_tools::is_setting(key) {
             if value != "open" {
                 return Err(invalid("Use open to launch the configuration tool"));
             }

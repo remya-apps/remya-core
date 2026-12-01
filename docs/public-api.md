@@ -43,7 +43,7 @@ on disk. Registrations refresh every 30 seconds and on unknown app prefixes.
 `List` includes `apps: [{id, app, title, icon, pages, error?}]` on every page,
 including rejected files. Invalid metadata may be null and pages empty. Valid app
 settings also appear in the paginated controls. CLI list retains the apps array.
-`Search` includes app settings and pages, matching titles and keywords. Each app
+`Search` includes registered app settings and pages, matching their IDs, titles, and keywords. Each app
 result carries `{app, page}` where `app` is the **registration id**; pass those
 fields directly to OpenApp. The registration `app` field is the desktop id.
 
@@ -70,6 +70,10 @@ No command evaluates shell input. IDs are stable catalog IDs, not translated lab
 | --- | --- | --- |
 | `manage <feature>` | `Manage(s feature)` | Persist a complete current snapshot, then return the feature Get payload |
 | `get theme` | `Get(s key)` with `theme` | Versioned theme configuration |
+| `get backup.configuration-export` | `Get(s key)` with `backup.configuration-export` | Export the versioned theme configuration as JSON |
+| `get backup.configuration-restore` | `Get(s key)` with `backup.configuration-restore` | Action metadata with `value.preview_method` |
+| `theme-backup-preview <json or ->` | `PreviewThemeBackup(s backup)` | Validate a complete version-1 theme backup and return `{current, backup}` |
+| `set backup.configuration-restore <json or ->` | `Set(ss id, review)` with `backup.configuration-restore` | Atomically restore a reviewed theme if the current theme still matches |
 | `get hostname` | `Get(s key)` with `hostname` | Actual static/runtime names, saved static name, conflict and error |
 | `get system-information` | `Get(s key)` with `system-information` | Fresh read-only device/system fields with per-field errors |
 | `get about` | `Get(s key)` with `about` | Application identity, version, repository, license, API version |
@@ -110,12 +114,15 @@ No command evaluates shell input. IDs are stable catalog IDs, not translated lab
 
 `Open` also accepts `home`, `about`, `licenses`, and `repository` (the fixed project URL).
 `Get("catalog")` returns page
-summaries and `coverage` (`supported`, `planned` and `total` control counts over the whole catalog); request each `page:<id>` for the complete original page metadata. This
+summaries (`id`, `title`, `category`, `description`, `preview`, `availability`, and `reason`) and `coverage` (`supported`, `planned` and `total` control counts over the whole catalog); request each `page:<id>` for the complete original page metadata. This
 keeps individual D-Bus replies bounded instead of sending the entire 1.3 MB catalog
 in one message. `List` starts with cursor `"0"` and returns up to 32 controls,
 `api_version: 1`, and `next_cursor`. Continue until `next_cursor` is `null`. CLI
-pagination is automatic. Invalid or out-of-range cursors fail. Search uses the
-same all-terms, case-insensitive matching as the GUI.
+pagination is automatic. Invalid or out-of-range cursors fail. Search matches every query term case-insensitively against page and control names,
+IDs, native Hyprland option names and page context. Exact labels and identifiers
+rank first, followed by prefixes and broader matches. A system result with
+a matching control includes `match: {id, title}`. Each system page appears once.
+App rows retain their registered `app` and `page` fields.
 
 Available system and shared preferences are writable through both interfaces; System information fields are read-only:
 
@@ -182,6 +189,32 @@ with `saved`, `system`, `conflict`, `error` and target details. `saved` is null
 until the system feature is managed. `Resolve appearance system|settings`
 adopts the observed desktop mode or reapplies the saved desktop mode. System
 appearance operations emit `Changed("appearance", json)`.
+
+### Theme backup
+
+Settings' Theme backup page exports a portable JSON snapshot of Material
+style, light or dark mode and contrast for Remya apps. Accent color, other
+shared and per-app preferences, system configuration and credentials are
+outside the backup scope.
+
+`Get backup.configuration-export` returns the same complete version-1 theme
+configuration as `Get theme`. Preview accepts that JSON,
+requires all three fields and returns the backup and the current theme without
+writing either. Review both values, then pass that object to
+`Set backup.configuration-restore`. Core revalidates the object, checks the
+current theme again and saves all three values in a single atomic write. If
+another change invalidates the review, Core returns `OperationFailed` and the
+client must generate a fresh review.
+Invalid fields, unsupported versions and inputs above 4096 UTF-8 bytes return
+`InvalidArgument`. A successful change emits `Changed("theme", json)` and
+returns the committed versioned theme.
+
+```sh
+remya get backup.configuration-export > remya-theme-backup.json
+remya theme-backup-preview - < remya-theme-backup.json > restore-review.json
+cat restore-review.json
+remya set backup.configuration-restore - < restore-review.json
+```
 
 ## Changes, errors, and concurrency
 
@@ -284,6 +317,10 @@ The current clock is never persisted as a startup target.
 `Get("timezones")` returns `options` (stable time zone IDs) and `labels` (each ID
 mapped to its current GMT offset, including fractional offsets). Choosing a zone
 applies immediately; daylight saving time follows the zone database automatically.
+The installed systemd 262 `timedate1` interface exposes `SetTimezone` and
+`ListTimezones`. Location-based selection would require a separate provider to
+obtain coordinates and map them to a zone ID. Automatic clock synchronization
+uses NTP and leaves the selected time zone in effect.
 Date and time formats are part of the regional format on the Language and
 Region page. `Restart()` uses logind `Reboot(true)` for the GUI's "Reboot to apply"
 notice; tests intercept this request and never restart the workstation.
@@ -549,7 +586,7 @@ Manage accepts `appearance`, `date-time`, `display`, `night-light`, `input`,
 `network`, `background`, `power`, `cameras`, `cleanup`, `appimages`, and `updates`.
 Unknown features return InvalidArgument. `appearance` uses the appearance Get
 payload. `updates` only opts into saving the schedule; update execution remains paused.
-Live brightness/gamma, radio state, Bluetooth, sound, proxy, printers, account
+Live brightness/gamma, radio state, Bluetooth, sound, proxy, printers, search indexing, account
 observations and inventory operations retain their existing live-state exclusions.
 
 ## Resident process architecture
@@ -841,10 +878,10 @@ Tool interfaces: [Fcitx 5 Configtool](https://fcitx-im.org/wiki/Configtool_(Fcit
 
 ## Other external settings applications
 
-`Get("external-tools:<group>")` lists installed tools for `time`, `system` or
-`appearance`. Unknown groups fail. The input-method-tools key remains an alias
+`Get("external-tools:<group>")` lists installed tools for `time`, `system`,
+`appearance` or `accessibility`. Unknown groups fail. The input-method-tools key remains an alias
 for the time group. Each tool is a fixed ordinary-user executable under /usr/bin;
-`Set(<id>, "open")` launches it with no command arguments. Missing executables
+`Set(<id>, "open")` launches it. Orca opens its preferences with the fixed `--setup` argument. Missing executables
 are hidden and reject launch. More pages do not own or reconcile external preferences.
 
 | More page | Setting ID | Executable |
@@ -852,6 +889,11 @@ are hidden and reject launch. More pages do not own or reconcile external prefer
 | System | `system-more.kde` | `systemsettings` |
 | System | `system-more.gnome` | `gnome-control-center` |
 | System | `system-more.localsend` | `localsend` |
+| System | `system-more.kdeconnect` | `kdeconnect-app` |
+| System | `system-more.rustdesk` | `rustdesk` |
+| System | `system-more.pomodoro` | `gnome-pomodoro` |
+| Appearance | `appearance-more.openrgb` | `openrgb` |
+| Vision | `accessibility-more.orca` | `orca --setup` |
 | Appearance | `appearance-more.qt6ct` | `qt6ct` |
 | Appearance | `appearance-more.kvantum` | `kvantummanager` |
 | Appearance | `appearance-more.gtk` | `nwg-look` |
@@ -908,6 +950,29 @@ Use `-` as the CLI value to read it from stdin, so a password does not appear in
 
 Every other `network-status.*`, `wifi.*`, `known-networks.*`, `ethernet.*`, `vpn.*` and `hotspot.*` control is read-only. Profiles in `get network` carry `kind` (`wifi`, `hotspot`, `ethernet`, `vpn`, `wireguard`), `interface`, `vpn_type`, `priority`, `mac`, `ip`, `hotspot`, `active` and `activating`; the state also has `connectivity_check_available`, `connectivity_check_enabled`, `wifi_backend`, `dns_mode` and `config_invalid`, and devices have `ap` and `bands`. `resolve network system` also replaces an invalid saved file. `Get("configuration")` includes `network`. `Changed("network", state)` reports NetworkManager changes, excluding signal strength between scans; `Changed(<proxy id>, state)` follows proxy writes. `NetworkClient` in `packages/remya_client` exposes these without Flutter.
 
+## Search and indexing
+
+Search and indexing uses the LocalSearch `org.freedesktop.Tracker3.Miner.Files`
+GSettings schema and requires no elevation. The `index-recursive-directories`
+and `index-single-directories` lists configure roots, with or without subfolders.
+These are the same keys used by [LocalSearch's `index` command](https://gnome.pages.gitlab.gnome.org/localsearch/commandline.html#localsearch-index).
+
+| CLI and matching D-Bus operation | Value |
+| --- | --- |
+| `remya get search-index` / `Get("search-index")` | `available`, `error`, writable mode flags `can_add_single` and `can_add_recursive`, and `folders` of `{entry,path,recursive,writable}` |
+| `remya set search-index.add-folder '<json>'` / `Set(id, json)` | `{path,recursive}`. Path must be an existing absolute local directory |
+| `remya set search-index.remove-folder '<json>'` / `Set(id, json)` | `{entry,recursive}`. Use the exact entry and mode returned by Get |
+
+`path` is the display path (`null` when a stored alias cannot be expanded), and
+`entry` preserves the stored identifier such as `$HOME`. Each action changes one
+list, verifies GSettings readback, returns the current state, and emits
+`Changed("search-index", state)`. Removing an entry affects indexing only and
+leaves its files on disk. Another root or LocalSearch's own filters can still
+affect the files indexed under that folder. Missing LocalSearch schema is an
+unavailable state. Core does not start the indexer or persist a duplicate copy.
+The CLI and D-Bus smoke test exercises both folder modes and scoped removal
+with LocalSearch 3.12 and an isolated keyfile GSettings backend.
+
 ## Night light
 
 Night light requires hyprsunset. Settings writes only
@@ -932,7 +997,9 @@ remya resolve night-light system
 | `night-light.temperature` | `1000`-`6500` K | Saved in every profile |
 | `night-light.7e6239c9` Schedule | `true`, `false` | Fixed hours through two native profiles, 19:00 to 06:30 at first; turning it off leaves Night light on |
 | `night-light.e8868af6`, `.a0bb9f49` Start, End | `HH:MM`, different from each other | Profile times; rejected without a schedule |
-| `night-light.50840111` Timing | Unavailable | Sunset to sunrise is planned |
+
+The packaged hyprsunset 0.4.0 accepts [profile times in `HH:MM`](https://wiki.hypr.land/hypr-ecosystem/user/hyprsunset/).
+Settings uses these fixed local hours for both transitions.
 
 The file is parsed strictly: anything other than comments, `max-gamma` and the one
 or two profiles Settings can express blocks writes and leaves it untouched. Only the
@@ -1014,7 +1081,7 @@ Avatar JSON is `{"path":"/absolute/image.png","crop":{"left":0,"top":0,"right":1
 GUI cropping and input behavior are documented in the
 [Settings client](../../remya-settings/docs/gui-client.md#avatar-editor).
 
-Username rejects Set with ReadOnly. `Changed("account-information", state)` reports avatar changes through the same versioned interface; `AccountInformationClient` supplies pure Dart helpers. Remya Settings and Remya Bar can edit the same picture with the shared avatar editor. When Google avatar sync is enabled, the account state uses the cached Google photo if it is available. Core preserves the user's local picture. The write affects only Remya’s picture and runs with ordinary user permissions. Manage Account remains an unavailable preview.
+Username rejects Set with ReadOnly. `Changed("account-information", state)` reports avatar changes through the same versioned interface; `AccountInformationClient` supplies pure Dart helpers. Remya Settings and Remya Bar can edit the same picture with the shared avatar editor. When Google avatar sync is enabled, the account state uses the cached Google photo if it is available. Core preserves the user's local picture. The write affects only Remya’s picture and runs with ordinary user permissions.
 
 ## Passkeys
 
@@ -1052,10 +1119,14 @@ An administrator can install the separate login session explicitly. See
 
 `Get("sound")` and the pure Dart `SoundClient.readSound()` return version-1 state:
 `api_version`, `available`, nullable `error` and live `system`.
-`system` contains nullable `default_output`/`default_input`, `devices` and `streams`.
+`system` contains nullable `default_output`/`default_input`, `devices`, `cards` and `streams`.
 Devices have stable `name`, current `index`, `description`, `direction` (`output` or
 `input`), `kind` (`speaker`, `headphones`, `headset`, `display` or `unknown`, from the
-form factor and the active port), `rate`, `channels`, `state` and `preferences`. Stream records have current
+form factor and the active port), `rate`, `channels`, `state`, `preferences`, nullable
+`active_port` and `ports`. Cards have `name`, `description`, nullable `active_profile`
+and `profiles`. Each profile or port has `name`, `description` and `availability`
+(`available`, `unavailable` or `unknown`). Output-monitor sources have no
+independent port choices. Stream records have current
 `index`, nullable `client`, `name`, `application`, `direction`, `device`,
 `has_volume`, `volume_writable` and `preferences`. Preferences contain raw
 PulseAudio channel volumes (`65536` is 100%) and `muted`.
@@ -1070,6 +1141,8 @@ contract. `SoundClient.changeSound` encodes a Dart map; `setSound` accepts JSON.
 | `sound.output-muted`, `sound.input-muted` | `{"muted":true}`; optional `name` selects a particular device |
 | `sound.device-volume` | `{"direction":"output","name":"device-name","percent":50}` |
 | `sound.device-muted` | `{"direction":"input","name":"device-name","muted":true}` |
+| `sound.pipewire-profile` | `{"card":"card-name","profile":"profile-name"}` |
+| `sound.pipewire-port` | `{"direction":"output","name":"device-name","port":"port-name"}` |
 | `sound.stream-volume` | `{"direction":"output","index":42,"client":17,"percent":50}` |
 | `sound.stream-muted` | `{"direction":"input","index":42,"client":17,"muted":true}` |
 | `sound.stream-device` | `{"direction":"output","index":42,"client":17,"device":"destination-name"}` |
@@ -1078,6 +1151,9 @@ contract. `SoundClient.changeSound` encodes a Dart map; `setSound` accepts JSON.
 Volume must be finite and between 0 and 150%; scaling preserves channel balance.
 Unknown fields, unavailable devices, stale streams and unwritable stream volume
 fail explicitly. `client:null` is required for a stream without a client index.
+Profile names are scoped to their card. Port names are scoped to their device and
+direction. Entries with `unavailable` status are rejected. A port with `unknown`
+availability can be selected because some hardware lacks detection.
 `sound.devices` and `sound.streams` are read-only inventory catalog entries.
 Getting any available Sound setting returns the same state with its ID and
 availability. Writes return verified readback; `Changed("sound", state)` reports

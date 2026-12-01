@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:toml/toml.dart';
 
@@ -9,6 +10,8 @@ const accentSourceSettingId = 'themes.8983f367';
 const accentColorSettingId = 'themes.6f67371e';
 
 const applyThemeToSystemSettingId = 'themes.apply-to-system';
+const themeBackupExportSettingId = 'backup.configuration-export';
+const themeBackupRestoreSettingId = 'backup.configuration-restore';
 
 const materialThemeSettingIds = {
   materialThemeModeSettingId,
@@ -17,6 +20,23 @@ const materialThemeSettingIds = {
   accentSourceSettingId,
   accentColorSettingId,
 };
+
+/// Reads a UTF-8 theme backup or restore review without loading an unbounded file.
+Future<String> readThemeBackup(Stream<List<int>> contents) async {
+  const limit = 4096;
+  final bytes = BytesBuilder(copy: false);
+  await for (final chunk in contents) {
+    if (bytes.length + chunk.length > limit) {
+      throw const FormatException('Theme backup input must be 4 KiB or less.');
+    }
+    bytes.add(chunk);
+  }
+  final text = utf8.decode(bytes.takeBytes());
+  if (text.contains('\x00')) {
+    throw const FormatException('Invalid theme backup or restore review.');
+  }
+  return text;
+}
 
 enum MaterialContrast {
   standard(0),

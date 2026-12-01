@@ -1,5 +1,26 @@
 # Hyprland settings catalog additions
 
+## Current Linux catalog
+
+The October inventory below records the original research. The runtime catalog
+contains controls backed by Core or by a named application. The December 2026
+review made the following platform decisions.
+
+| Original request | Linux integration |
+| --- | --- |
+| Wireless projection and remote access | The portal owns interactive screen sharing. Receiving Miracast requires a separate receiver. Desktop tools opens an installed RustDesk client, which owns session authorization. |
+| Presence and per-app battery use | Power uses idle timeouts and records measured battery, sleep and display history. The supported backends do not report gaze, proximity or energy per application. |
+| Focus sessions and mobile devices | Desktop tools discovers GNOME Pomodoro, KDE Connect and LocalSend. Notification policy belongs to the active notification server, including Remya Bar through its registered settings. |
+| RGB lighting | Appearance tools opens installed OpenRGB, which detects devices and manages hardware-specific effects and permissions. |
+| Application repair and account administration | Installed apps shows actual package metadata and confirmed removal. The user profile page handles the local identity and avatar. Repair, reset and cloud account management are specific to each application or service. |
+| System and cloud backup | Appearance supports a reviewed local backup of the shared Material theme. System images, credentials, network profiles and cloud synchronization require their own backup tools. |
+| Automatic time zone and solar night light | Time zone selection uses timedated. Night light uses the fixed schedules understood by hyprsunset. Determining a time zone or sunrise from a location would require an additional provider. |
+| Screen reader, keyboard access, speech and captions | Vision covers text scaling, compositor zoom and Orca preferences. Keyboard behavior configures repeat, Num Lock and layout-aware shortcuts. Speech input and subtitles belong to applications with those capabilities. |
+| File indexing | The optional LocalSearch integration manages real indexed folders. Its deprecated battery settings are omitted. |
+| Audio profiles and ports | Devices uses the connected audio server's cards, profiles, sinks, sources and reported port availability. |
+
+
+
 Research date: 2026-10-26. Baseline: commit `44679b271497c40a0d37dd40299f89ae59c7aa6f`.
 
 The original extension added 303 controls on ordinary pages, including the then-new Window appearance, Animations and Input capture pages. The coverage file preserves that research and its source mappings; the live catalog in `assets/catalog.json` defines what ships.

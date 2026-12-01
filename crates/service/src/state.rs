@@ -1,10 +1,11 @@
 mod get;
 mod manage;
+mod search;
 mod set;
 
 use crate::paths::Roots;
 use crate::privileged::{Request, Session};
-use crate::shared_tables::{CONTRAST, MODE, STYLE, THEME};
+use crate::shared_tables::{BACKUP_EXPORT, BACKUP_RESTORE, CONTRAST, MODE, STYLE, THEME};
 use gio::glib::{Variant, variant::ToVariant};
 use gio::prelude::AppInfoExt;
 use remya_appearance::packs::{self, ThemePacks};
@@ -479,6 +480,12 @@ impl State {
     }
     pub fn execute(&mut self, method: &str, args: &[String]) -> Result<Value, String> {
         match method {
+            "PreviewThemeBackup" => self
+                .requests
+                .theme
+                .lock()
+                .unwrap()
+                .preview_theme_backup(&args[0]),
             "Replace" => Err(invalid("Replace requires an application setting id")),
             "Get" => self.get(&args[0]),
             "Set" => self.set(&args[0], &args[1]),
@@ -497,11 +504,8 @@ impl State {
                 )
             }
             "Search" => {
-                let query = args[0].to_lowercase();
-                let terms = query.split_whitespace().collect::<Vec<_>>();
-                let mut pages = self.catalog["pages"].as_array().unwrap().iter().filter(|p|{let text=p.to_string().to_lowercase();terms.iter().all(|term|text.contains(term))}).map(|p|json!({"id":p["id"],"title":p["title"],"category":p["category"]})).collect::<Vec<_>>();
-                pages.extend(self.requests.apps.lock().unwrap().search(&args[0]));
-                Ok(json!({"pages":pages}))
+                let apps = self.requests.apps.lock().unwrap().search(&args[0]);
+                Ok(search::ranked(&self.catalog, &args[0], apps))
             }
             "Open" => {
                 let page = &args[0];

@@ -23,6 +23,10 @@ date formats for Remya apps, created on first write), `typography.toml` (version
 `[typography]`, font lists for Remya apps, created on first write), `accent.toml` (wallpaper accent), and `ai.toml`
 (custom AI endpoints, no application-specific preference table).
 
+The [portable theme backup](public-api.md#theme-backup) is a user-selected
+JSON export of the effective Material theme. Restore writes the configured
+shared `theme.toml` atomically.
+
 `google-oauth-client.json` is the optional Google Desktop OAuth client
 configuration in the shared root. Install it from the Google Cloud console
 with mode `0600`. Refresh tokens and granted account metadata live in the
@@ -46,6 +50,8 @@ Hyprland paths remain under `$XDG_CONFIG_HOME/hypr`, including
 Debug roots do not redirect host integration files. Custom AI
 keys still use Secret Service with the unchanged `top.remya.settings` application attribute value;
 CodexBar retains its own configuration and credential storage.
+Search and indexing uses LocalSearch's per-user GSettings configuration and
+keeps no Remya snapshot. Use an isolated GSettings backend for write tests.
 
 ## Application registrations
 

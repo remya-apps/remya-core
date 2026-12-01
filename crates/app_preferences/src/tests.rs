@@ -120,6 +120,7 @@ fn precedence_collisions_and_invalid_registrations_remain_visible() {
             .unwrap_err()
             .starts_with("Unavailable:")
     );
+    assert_eq!(store.search("remya-bar.enabled")[0]["page"], "layout");
     assert_eq!(store.search("modules")[0]["app"], "remya-bar");
     assert_eq!(store.search("pill")[0]["page"], "layout");
     assert!(!store.search("layout").is_empty());

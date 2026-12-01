@@ -18,6 +18,7 @@ const settingsMethods = {
   'Manage': 1,
   'Set': 2,
   'Replace': 3,
+  'PreviewThemeBackup': 1,
   'OpenApp': 2,
   'List': 1,
   'Search': 1,

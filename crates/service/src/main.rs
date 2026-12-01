@@ -327,8 +327,10 @@ fn run() -> Result<(), String> {
                 let work_args = args.clone();
                 let (result, signals) = gio::spawn_blocking(move || {
                     let mut state = worker.lock().unwrap();
-                    let notify =
-                        ["Set", "Resolve", "Manage", "Reload"].contains(&work_method.as_str());
+                    let restoring_theme =
+                        work_method == "Set" && work_args[0] == shared_tables::BACKUP_RESTORE;
+                    let notify = !restoring_theme
+                        && ["Set", "Resolve", "Manage", "Reload"].contains(&work_method.as_str());
                     let before = notify.then(|| (state.theme_state(), state.accent_state()));
                     let result = state.execute(&work_method, &work_args).and_then(|value| {
                         if work_method == "Quit" {
@@ -345,6 +347,9 @@ fn run() -> Result<(), String> {
                     let mut signals = before
                         .map(|before| changed_payloads(&state, &work_method, &work_args, before))
                         .unwrap_or_default();
+                    if restoring_theme && let Ok(theme) = &result {
+                        signals.push(("theme", theme.clone()));
+                    }
                     if let Err(error) = &result
                         && work_method == "Set"
                         && shared_tables::THEME.field(&work_args[0]).is_some()
@@ -385,6 +390,11 @@ fn run() -> Result<(), String> {
                         }
                         if method == "Set" && remya_printers::IDS.contains(&args[0].as_str()) {
                             signal(&bus, "printers", &value);
+                        }
+                        if method == "Set"
+                            && remya_storage::search_index::IDS.contains(&args[0].as_str())
+                        {
+                            signal(&bus, remya_storage::search_index::ID, &value);
                         }
                     }
                     Err(error) => return_error(invocation, &error),

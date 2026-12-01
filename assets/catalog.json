@@ -261,6 +261,36 @@
       "id": "cups",
       "title": "CUPS command-line printing and options",
       "url": "https://www.cups.org/doc/options.html"
+    },
+    {
+      "id": "kde-connect",
+      "title": "KDE Connect",
+      "url": "https://kdeconnect.kde.org/"
+    },
+    {
+      "id": "rustdesk",
+      "title": "RustDesk",
+      "url": "https://rustdesk.com/"
+    },
+    {
+      "id": "gnome-pomodoro",
+      "title": "GNOME Pomodoro",
+      "url": "https://gnomepomodoro.org/"
+    },
+    {
+      "id": "openrgb",
+      "title": "OpenRGB",
+      "url": "https://openrgb.org/"
+    },
+    {
+      "id": "orca",
+      "title": "Orca screen reader",
+      "url": "https://orca.gnome.org/"
+    },
+    {
+      "id": "localsearch",
+      "title": "LocalSearch",
+      "url": "https://gnome.pages.gitlab.gnome.org/localsearch/"
     }
   ],
   "categories": [
@@ -315,7 +345,7 @@
     {
       "id": "accounts",
       "title": "Accounts",
-      "description": "Personal information and system backup",
+      "description": "User profile and kiosk sign-in",
       "icon": "person"
     },
     {
@@ -327,13 +357,13 @@
     {
       "id": "accessibility",
       "title": "Accessibility",
-      "description": "Vision, hearing and interaction",
+      "description": "Text size, magnification, screen reader and keyboard behavior",
       "icon": "accessibility"
     },
     {
       "id": "privacy",
       "title": "Privacy & security",
-      "description": "Compositor permissions and search indexing",
+      "description": "Passkeys and indexed folders",
       "icon": "shield"
     },
     {
@@ -789,10 +819,10 @@
       "id": "night-light",
       "category": "system",
       "title": "Night light",
-      "description": "Warm color display and time arrangement",
+      "description": "Adjust screen warmth and schedule it for specific hours.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "Night light and fixed-hours scheduling use hyprsunset. Sunset to sunrise is not implemented yet.",
+      "availability": "available",
+      "reason": "Night light and fixed schedules use hyprsunset.",
       "sources": [
         "uris",
         "hypr-sunset"
@@ -830,18 +860,6 @@
               "availability": "available",
               "reason": "Uses hyprsunset through the Settings service.",
               "value": false
-            },
-            {
-              "id": "night-light.50840111",
-              "title": "Timing",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Sunset to sunrise is not implemented yet; the schedule uses set hours.",
-              "options": [
-                "Sunset to sunrise",
-                "Set hours"
-              ],
-              "value": "Set hours"
             },
             {
               "id": "night-light.e8868af6",
@@ -1947,198 +1965,6 @@
       ]
     },
     {
-      "id": "projection",
-      "category": "system",
-      "title": "Project to this computer",
-      "description": "Wireless display and projection license",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "uris"
-      ],
-      "windowsUris": [
-        "ms-settings:project"
-      ],
-      "sections": [
-        {
-          "title": "Settings",
-          "controls": [
-            {
-              "id": "projection.ec71f569",
-              "title": "Allow projection",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Always close",
-                "Secure Network",
-                "All locations"
-              ],
-              "value": "Always close"
-            },
-            {
-              "id": "projection.d8103e93",
-              "title": "Request projection confirmation",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Every connection",
-                "First time only"
-              ],
-              "value": "Every connection"
-            },
-            {
-              "id": "projection.7d2dd2be",
-              "title": "PIN required",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Never",
-                "First time",
-                "always"
-              ],
-              "value": "Never"
-            },
-            {
-              "id": "projection.80db4c9e",
-              "title": "Only discoverable when powered on",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "projection.6e4baff3",
-              "title": "Install wireless display",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            }
-          ]
-        }
-      ],
-      "children": []
-    },
-    {
-      "id": "remote-desktop",
-      "category": "system",
-      "title": "Remote Desktop",
-      "description": "Remote access and allowed users",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "uris"
-      ],
-      "windowsUris": [
-        "ms-settings:remotedesktop"
-      ],
-      "sections": [
-        {
-          "title": "Settings",
-          "controls": [
-            {
-              "id": "remote-desktop.308c8bda",
-              "title": "Enable remote desktop",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "remote-desktop.0d46b931",
-              "title": "Require network level authentication",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "remote-desktop.2f2f4cf1",
-              "title": "Computer name",
-              "type": "info",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Not read"
-            },
-            {
-              "id": "remote-desktop.ddee4fd6",
-              "title": "Remote Desktop User",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            }
-          ]
-        }
-      ],
-      "children": []
-    },
-    {
-      "id": "presence",
-      "category": "system",
-      "title": "Presence sensing",
-      "description": "Display and wake behavior when you leave or approach",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "uris"
-      ],
-      "windowsUris": [
-        "ms-settings:presence"
-      ],
-      "sections": [
-        {
-          "title": "Settings",
-          "controls": [
-            {
-              "id": "presence.bc279609",
-              "title": "Turn off the screen when you leave",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "presence.5641252e",
-              "title": "Wake device when approaching",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "presence.b9bc699d",
-              "title": "Dim the screen when you look away",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "presence.fb638054",
-              "title": "Leaving detection distance",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "near",
-                "Medium",
-                "far"
-              ],
-              "value": "near"
-            }
-          ]
-        }
-      ],
-      "children": []
-    },
-    {
       "id": "about",
       "category": "system",
       "title": "System information",
@@ -2530,15 +2356,12 @@
       "id": "sound-devices",
       "category": "sound",
       "title": "Devices",
-      "description": "Connected physical and virtual audio devices",
+      "description": "Choose device profiles and ports for playback and recording.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "Rust reads and controls the per-user PipeWire audio server through libpulse, with validated writes and readback. Additional compositor options remain unimplemented previews.",
+      "availability": "available",
+      "reason": "Reads the available profiles and ports from the connected audio server.",
       "sources": [
-        "uris",
         "libpulse",
-        "hypr-options",
-        "hyprviz-project",
         "hypr-audio"
       ],
       "windowsUris": [
@@ -2591,26 +2414,32 @@
           "controls": [
             {
               "id": "sound.pipewire-profile",
-              "title": "PipeWire routing: Audio device configuration file",
-              "type": "text",
-              "availability": "planned",
-              "reason": "Not yet implemented; the optional PipeWire control component settings are only for interface preview. The component installation, version and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": "",
+              "title": "Device profile",
+              "type": "choice",
+              "availability": "available",
+              "reason": "Reads the available profiles and ports from the connected audio server.",
+              "value": "Device default",
               "referencePath": [
                 "hypr-audio",
                 "profile"
+              ],
+              "options": [
+                "Device default"
               ]
             },
             {
               "id": "sound.pipewire-port",
-              "title": "PipeWire routing: Input and output ports",
-              "type": "text",
-              "availability": "planned",
-              "reason": "Not yet implemented; the optional PipeWire control component settings are only for interface preview. The component installation, version and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": "",
+              "title": "Input and output ports",
+              "type": "choice",
+              "availability": "available",
+              "reason": "Reads the available profiles and ports from the connected audio server.",
+              "value": "Device default",
               "referencePath": [
                 "hypr-audio",
                 "port"
+              ],
+              "options": [
+                "Device default"
               ]
             }
           ]
@@ -2830,10 +2659,10 @@
       "id": "battery-usage",
       "category": "power",
       "title": "Battery usage",
-      "description": "Power history and power consumption of each application",
+      "description": "Battery levels, charging periods, screen time and sleep history.",
       "preview": "none",
       "availability": "available",
-      "reason": "SQLite battery history and observed screen/sleep durations; application usage remains planned.",
+      "reason": "Uses the battery history and observed screen and sleep durations recorded by Core.",
       "sources": [
         "uris"
       ],
@@ -2879,95 +2708,11 @@
               "availability": "available",
               "reason": "SQLite observations with tested range clipping and unknown-interval handling.",
               "value": "Not read"
-            },
-            {
-              "id": "battery-usage.68bac7d6",
-              "title": "Battery usage per app",
-              "type": "info",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Not read"
             }
           ]
         }
       ],
       "children": []
-    },
-    {
-      "id": "focus",
-      "title": "Focus",
-      "description": "Focus periods and reducing distractions",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "uris"
-      ],
-      "windowsUris": [
-        "ms-settings:quiethours"
-      ],
-      "sections": [
-        {
-          "title": "Settings",
-          "controls": [
-            {
-              "id": "focus.9eac723a",
-              "title": "Session duration",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "30 minutes",
-                "45 minutes",
-                "60 minutes"
-              ],
-              "value": "30 minutes"
-            },
-            {
-              "id": "focus.e9d3186d",
-              "title": "Start focus period",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Start"
-            },
-            {
-              "id": "focus.72877c30",
-              "title": "Display timer",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "focus.4c84c9c8",
-              "title": "Hide taskbar app badges",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "focus.18b69b82",
-              "title": "Hide taskbar flickering",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "focus.fadd18ca",
-              "title": "Turn on Do Not Disturb",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            }
-          ]
-        }
-      ],
-      "children": [],
-      "category": "system"
     },
     {
       "id": "bluetooth",
@@ -3776,63 +3521,6 @@
               "options": [
                 "[[Auto]]"
               ]
-            }
-          ]
-        }
-      ],
-      "children": []
-    },
-    {
-      "id": "mobile",
-      "category": "devices",
-      "title": "Mobile devices",
-      "description": "Mobile connection and cross-device experience",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "uris"
-      ],
-      "windowsUris": [
-        "ms-settings:mobile-devices",
-        "ms-settings:mobile-devices-addphone",
-        "ms-settings:mobile-devices-addphone-direct"
-      ],
-      "sections": [
-        {
-          "title": "Settings",
-          "controls": [
-            {
-              "id": "mobile.56e3e122",
-              "title": "Allow access to mobile devices",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "mobile.1ec69bd1",
-              "title": "Manage mobile devices",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "mobile.8031425b",
-              "title": "Add mobile phone",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Add"
-            },
-            {
-              "id": "mobile.1c9889d2",
-              "title": "Show mobile suggestions",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
             }
           ]
         }
@@ -5093,7 +4781,9 @@
           ]
         }
       ],
-      "children": []
+      "children": [
+        "backup"
+      ]
     },
     {
       "id": "cursor",
@@ -5817,90 +5507,10 @@
       "children": []
     },
     {
-      "id": "lighting",
-      "category": "appearance",
-      "title": "Dynamic light effects",
-      "description": "Lighting and effects for compatible devices",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "uris"
-      ],
-      "windowsUris": [
-        "ms-settings:personalization-lighting"
-      ],
-      "sections": [
-        {
-          "title": "Settings",
-          "controls": [
-            {
-              "id": "lighting.c311d486",
-              "title": "Use dynamic lighting effects",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "lighting.53e0654b",
-              "title": "Compatible app to control lights",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "lighting.5d419889",
-              "title": "Brightness",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            },
-            {
-              "id": "lighting.151ddd4f",
-              "title": "Effect",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Solid color",
-                "Breathe",
-                "Rainbow",
-                "Wave"
-              ],
-              "value": "Solid color"
-            },
-            {
-              "id": "lighting.bf0bca1e",
-              "title": "Light color",
-              "type": "color",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "#6750A4"
-            },
-            {
-              "id": "lighting.869e06ec",
-              "title": "Match with accent colors",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            }
-          ]
-        }
-      ],
-      "children": []
-    },
-    {
       "id": "installed",
       "category": "apps",
       "title": "Installed apps",
-      "description": "Application directory, uninstallation and advanced options",
+      "description": "Search applications, inspect package details and uninstall supported packages.",
       "preview": "none",
       "availability": "available",
       "reason": "Read installed desktop applications and real pacman/Flatpak metadata through the Rust service; package-manager uninstall requires confirmation and verifies removal.",
@@ -5965,9 +5575,7 @@
           ]
         }
       ],
-      "children": [
-        "app-properties"
-      ]
+      "children": []
     },
     {
       "id": "appimages",
@@ -6083,69 +5691,6 @@
               "availability": "available",
               "reason": "Manages AppImages in one folder through the Rust service; reads images without executing them and verifies downloads before replacing a file.",
               "value": false
-            }
-          ]
-        }
-      ],
-      "children": []
-    },
-    {
-      "id": "app-properties",
-      "category": "apps",
-      "title": "Advanced app options",
-      "description": "Application details and maintenance",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "uris"
-      ],
-      "windowsUris": [
-        "ms-settings:appsfeatures-app"
-      ],
-      "sections": [
-        {
-          "title": "Settings",
-          "controls": [
-            {
-              "id": "app-properties.e8427b83",
-              "title": "Application version",
-              "type": "info",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Sample Application"
-            },
-            {
-              "id": "app-properties.6a3d60ab",
-              "title": "Terminate the application",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "app-properties.dba04b1b",
-              "title": "Repair application",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "app-properties.2888e689",
-              "title": "Reset application",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "app-properties.c3c4a29c",
-              "title": "Uninstall apps",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
             }
           ]
         }
@@ -6366,10 +5911,10 @@
       "id": "your-info",
       "category": "accounts",
       "title": "Account information",
-      "description": "Avatar and identity information",
+      "description": "View your Linux username and change your Remya profile picture.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "Username and the Settings-owned avatar are implemented. Manage Account is an unavailable preview.",
+      "availability": "available",
+      "reason": "Shows the current user and the profile picture shared by Remya applications.",
       "sources": [
         "uris"
       ],
@@ -6395,14 +5940,6 @@
               "availability": "available",
               "reason": "Crop and zoom an image to save the shared Remy'a avatar as a 512 × 512 PNG.",
               "value": "Configuration"
-            },
-            {
-              "id": "your-info.7e0e3d0b",
-              "title": "Manage Account",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
             }
           ]
         }
@@ -6411,168 +5948,37 @@
     },
     {
       "id": "backup",
-      "category": "accounts",
-      "title": "System backup",
-      "description": "Apps, Preferences and Sync Reference",
+      "category": "appearance",
+      "title": "Theme backup",
+      "description": "Save a local copy of the shared Remya theme or review one before restoring it.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
+      "availability": "available",
+      "reason": "Includes Material style, color mode and contrast for Remya apps.",
       "sources": [
-        "uris",
-        "nwg-config-project"
+        "app-appearance"
       ],
-      "windowsUris": [
-        "ms-settings:sync",
-        "ms-settings:backup"
-      ],
+      "windowsUris": [],
       "sections": [
         {
-          "title": "Settings",
+          "title": "Theme backup",
           "controls": [
             {
-              "id": "backup.cecf4caf",
-              "title": "Remember My App",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "backup.66503cb5",
-              "title": "Remember my preferences",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "backup.d018d14b",
-              "title": "Accessibility Preferences",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "backup.af22a256",
-              "title": "Accounts and Wi-Fi Networks",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "backup.bcd1955e",
-              "title": "Personalized preferences",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "backup.5d5065a9",
-              "title": "Language preference",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "backup.3f79292e",
-              "title": "Other system settings",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "backup.1b959d02",
-              "title": "Manage synced content",
+              "id": "backup.configuration-export",
+              "title": "Export theme backup",
               "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            }
-          ]
-        },
-        {
-          "title": "Advanced",
-          "collapsed": true,
-          "controls": [
-            {
-              "id": "backup.configuration-scope",
-              "title": "Configuration backup: Backup file range",
-              "type": "text",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": "",
-              "referencePath": [
-                "nwg-config-project",
-                "scope"
-              ]
-            },
-            {
-              "id": "backup.configuration-create",
-              "title": "Configuration backup: Create a configuration backup",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": "Configuration",
-              "referencePath": [
-                "nwg-config-project",
-                "create"
-              ]
+              "availability": "available",
+              "reason": "Save the current Remya theme to a local file.",
+              "value": "Open"
             },
             {
               "id": "backup.configuration-restore",
-              "title": "Configuration backup: Restore backup",
+              "title": "Restore theme backup",
               "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": "Configuration",
-              "referencePath": [
-                "nwg-config-project",
-                "restore"
-              ]
-            },
-            {
-              "id": "backup.configuration-import",
-              "title": "Configuration backup: Import configuration archive",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": "Configuration",
-              "referencePath": [
-                "nwg-config-project",
-                "import"
-              ]
-            },
-            {
-              "id": "backup.configuration-export",
-              "title": "Configuration backup: Export configuration archive",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": "Configuration",
-              "referencePath": [
-                "nwg-config-project",
-                "export"
-              ]
-            },
-            {
-              "id": "backup.configuration-preview",
-              "title": "Configuration backup: View differences before restoring",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": "Configuration",
-              "referencePath": [
-                "nwg-config-project",
-                "preview"
-              ]
+              "availability": "available",
+              "reason": "Review the theme changes before applying them.",
+              "value": "Open"
             }
-          ],
-          "description": "Planned compositor options from nwg-shell-config set classification."
+          ]
         }
       ],
       "children": []
@@ -6628,10 +6034,10 @@
       "id": "date-time",
       "category": "time",
       "title": "Date and time",
-      "description": "Clock synchronization and time zone",
+      "description": "Set the local time zone and synchronize the system clock.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "Date/time settings use actual system state. Automatic time zone detection remains a preview.",
+      "availability": "available",
+      "reason": "System time and the time zone are read from systemd-timedated.",
       "sources": [
         "uris"
       ],
@@ -6689,14 +6095,6 @@
                 "UTC"
               ],
               "value": "UTC"
-            },
-            {
-              "id": "date-time.2af5dabe",
-              "title": "Automatically set time zone",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
             }
           ]
         }
@@ -6837,8 +6235,8 @@
     {
       "id": "time-more",
       "category": "time",
-      "title": "More",
-      "description": "External input-method configuration tools",
+      "title": "Input method tools",
+      "description": "Open installed input method preferences.",
       "preview": "none",
       "availability": "available",
       "reason": "Open an installed external input-method configuration tool. Settings does not change or own its configuration.",
@@ -6856,7 +6254,7 @@
               "title": "Fcitx 5 Configuration",
               "type": "action",
               "availability": "available",
-              "reason": "Open an installed external input-method configuration tool. Settings does not change or own its configuration.",
+              "reason": "Configure Fcitx input methods and switching shortcuts.",
               "value": "Open"
             },
             {
@@ -6864,97 +6262,8 @@
               "title": "IBus Preferences",
               "type": "action",
               "availability": "available",
-              "reason": "Open an installed external input-method configuration tool. Settings does not change or own its configuration.",
+              "reason": "Choose IBus engines and keyboard shortcuts.",
               "value": "Open"
-            }
-          ]
-        }
-      ],
-      "children": []
-    },
-    {
-      "id": "speech",
-      "category": "time",
-      "title": "Speech",
-      "description": "Recognize speech, sounds and microphones",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "uris"
-      ],
-      "windowsUris": [
-        "ms-settings:speech"
-      ],
-      "sections": [
-        {
-          "title": "Settings",
-          "controls": [
-            {
-              "id": "speech.48cd0efa",
-              "title": "Phonetic language",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Simplified Chinese",
-                "English"
-              ],
-              "value": "Simplified Chinese"
-            },
-            {
-              "id": "speech.2ef677a1",
-              "title": "Identify non-native accents",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "speech.7a73e125",
-              "title": "Voice",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Default voice"
-              ],
-              "value": "Default voice"
-            },
-            {
-              "id": "speech.74737477",
-              "title": "Speaking speed",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            },
-            {
-              "id": "speech.3e0d83e2",
-              "title": "Preview sounds",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "speech.c47063f5",
-              "title": "Add voice",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "speech.56f17992",
-              "title": "Set up the microphone",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
             }
           ]
         }
@@ -6965,16 +6274,22 @@
       "id": "accessibility-vision",
       "category": "accessibility",
       "title": "Vision",
-      "description": "Text size, visual effects, magnifier, color filters and contrast themes",
+      "description": "Adjust text size and magnification, or open screen reader preferences.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "GNOME text scaling factor is implemented by the Rust backend; operations use live gsettings readback. Other vision controls remain unimplemented previews.",
+      "availability": "available",
+      "reason": "Text size uses desktop font scaling. Magnification uses the Hyprland cursor.",
       "children": [
-        "fonts"
+        "fonts",
+        "cursor",
+        "animations",
+        "window-appearance",
+        "themes",
+        "display"
       ],
       "sources": [
         "app-appearance",
-        "hypr-options"
+        "hypr-options",
+        "orca"
       ],
       "windowsUris": [
         "ms-settings:easeofaccess-display",
@@ -7007,721 +6322,81 @@
           ]
         },
         {
-          "title": "Visual effects",
-          "controls": [
-            {
-              "id": "visual-effects.fe13858e",
-              "title": "Always show scrollbars",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "visual-effects.db944e6b",
-              "title": "Notification display duration",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "5 seconds",
-                "7 seconds",
-                "15 seconds",
-                "30 seconds",
-                "1 minute"
-              ],
-              "value": "5 seconds"
-            }
-          ]
-        },
-        {
           "title": "Magnifier",
           "controls": [
             {
-              "id": "magnifier.0398d9d8",
-              "title": "Magnifying glass",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "magnifier.21f929d8",
-              "title": "Start before login",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "magnifier.c42bf921",
-              "title": "Start after login",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "magnifier.618e6091",
+              "id": "magnifier.zoom-factor",
               "title": "Zoom level",
               "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            },
-            {
-              "id": "magnifier.b9f2d9f8",
-              "title": "Zoom increment",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "25%",
-                "50%",
-                "100%"
+              "availability": "available",
+              "reason": "Applies to the current Hyprland session and saves the preference.",
+              "value": 1,
+              "referencePath": [
+                "hypr-options",
+                "cursor",
+                "zoom_factor"
               ],
-              "value": "25%"
-            },
-            {
-              "id": "magnifier.cebbb470",
-              "title": "View",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Full screen",
-                "dock",
-                "Lens"
-              ],
-              "value": "Full screen"
-            },
-            {
-              "id": "magnifier.b5377eb2",
-              "title": "Follow the mouse pointer",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "magnifier.e54d3c2b",
-              "title": "Follow keyboard focus",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "magnifier.5cffca3c",
-              "title": "Follow text cursor",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "magnifier.7fea4dd7",
-              "title": "Follow Narrator cursor",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "magnifier.eb3a7a29",
-              "title": "Lens width",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            },
-            {
-              "id": "magnifier.2750621a",
-              "title": "Lens height",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            },
-            {
-              "id": "magnifier.f7ddef87",
-              "title": "Reverse color",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "magnifier.edc4f6f3",
-              "title": "Smooth images and text",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "magnifier.af7b8808",
-              "title": "Read aloud shortcut keys",
-              "type": "text",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": ""
+              "min": 1,
+              "max": 10,
+              "unit": "×"
             }
           ]
         },
         {
-          "title": "Color filters",
+          "title": "Advanced",
           "controls": [
             {
-              "id": "color-filters.e71f8ff5",
-              "title": "Color filter",
+              "id": "magnifier.zoom-detached-camera",
+              "title": "Pan only at the edges",
               "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
+              "availability": "available",
+              "reason": "Applies to the current Hyprland session and saves the preference.",
+              "value": true,
+              "referencePath": [
+                "hypr-options",
+                "cursor",
+                "zoom_detached_camera"
+              ]
             },
             {
-              "id": "color-filters.1242069d",
-              "title": "Filter",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Red-green color blindness",
-                "Blue-yellow blindness",
-                "Grayscale",
-                "Reversal",
-                "Grayscale inversion"
-              ],
-              "value": "Red-green color blindness"
+              "id": "magnifier.zoom-rigid",
+              "title": "Rigid zoom",
+              "type": "toggle",
+              "availability": "available",
+              "reason": "Applies to the current Hyprland session and saves the preference.",
+              "value": false,
+              "referencePath": [
+                "hypr-options",
+                "cursor",
+                "zoom_rigid"
+              ]
             },
             {
-              "id": "color-filters.c95fb3d5",
-              "title": "Filter keyboard shortcuts",
+              "id": "magnifier.zoom-disable-aa",
+              "title": "Use sharp pixels",
               "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
+              "availability": "available",
+              "reason": "Applies to the current Hyprland session and saves the preference.",
+              "value": false,
+              "referencePath": [
+                "hypr-options",
+                "cursor",
+                "zoom_disable_aa"
+              ]
             }
-          ]
+          ],
+          "collapsed": true
         },
         {
-          "title": "Contrast themes",
+          "title": "Screen reader",
           "controls": [
             {
-              "id": "contrast.e848ddd4",
-              "title": "Topic",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "None",
-                "Aquatic",
-                "Desert",
-                "Dusk",
-                "night sky"
-              ],
-              "value": "None"
-            },
-            {
-              "id": "contrast.4a2d8a28",
-              "title": "Background color",
-              "type": "color",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "#6750A4"
-            },
-            {
-              "id": "contrast.07f568da",
-              "title": "Text color",
-              "type": "color",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "#6750A4"
-            },
-            {
-              "id": "contrast.58aecbd7",
-              "title": "Hyperlink color",
-              "type": "color",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "#6750A4"
-            },
-            {
-              "id": "contrast.9d947f02",
-              "title": "Disable text color",
-              "type": "color",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "#6750A4"
-            },
-            {
-              "id": "contrast.450ad5bc",
-              "title": "Select text color",
-              "type": "color",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "#6750A4"
-            },
-            {
-              "id": "contrast.e0124b6b",
-              "title": "Button text color",
-              "type": "color",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "#6750A4"
-            },
-            {
-              "id": "contrast.88185761",
-              "title": "Apply a contrast theme",
+              "id": "accessibility-more.orca",
+              "title": "Orca screen reader",
               "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Apps"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "narrator",
-      "category": "accessibility",
-      "title": "Narrator",
-      "description": "Voice, verbosity and cursor",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "sources": [
-        "uris"
-      ],
-      "windowsUris": [
-        "ms-settings:easeofaccess-narrator",
-        "ms-settings:easeofaccess-narrator-isautostartenabled"
-      ],
-      "sections": [
-        {
-          "title": "Settings",
-          "controls": [
-            {
-              "id": "narrator.7de905aa",
-              "title": "Narrator",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.21f929d8",
-              "title": "Start before login",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.c42bf921",
-              "title": "Start after login",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.021cf99c",
-              "title": "Keyboard shortcuts",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.711fb05d",
-              "title": "Show home page on startup",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.ab9ff81d",
-              "title": "Sound",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Default sound"
-              ],
-              "value": "Default sound"
-            },
-            {
-              "id": "narrator.74737477",
-              "title": "Speaking speed",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            },
-            {
-              "id": "narrator.bf36f9d8",
-              "title": "Tone",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            },
-            {
-              "id": "narrator.1aa999a5",
-              "title": "Volume",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            },
-            {
-              "id": "narrator.ec0a8ee8",
-              "title": "Reduce the volume of other applications when reading aloud",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.cf87e928",
-              "title": "Level of detail",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Default",
-                "Short",
-                "Details"
-              ],
-              "value": "Default"
-            },
-            {
-              "id": "narrator.40c0b763",
-              "title": "Changes in reading format",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.51f65979",
-              "title": "Use phonetic spelling when reading by character",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.d84ce611",
-              "title": "Pause at punctuation points",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.492635a8",
-              "title": "Read the help of advanced controls aloud",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.eaf16e86",
-              "title": "How to read uppercase text aloud",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Read aloud in capital letters",
-                "Raise your pitch"
-              ],
-              "value": "Read aloud in capital letters"
-            },
-            {
-              "id": "narrator.39056697",
-              "title": "Control context level",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Default",
-                "Details"
-              ],
-              "value": "Default"
-            },
-            {
-              "id": "narrator.94e0cadb",
-              "title": "Read interactive prompts aloud",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.b5086345",
-              "title": "Explanation of unexecutable operations",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.fd4018ae",
-              "title": "Sound replaces commonly used broadcasts",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.aa9912c5",
-              "title": "Read control details aloud",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.2db63053",
-              "title": "Read the input characters aloud",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.73386aca",
-              "title": "Read the input words aloud",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.eea5ecd2",
-              "title": "Read function keys aloud",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.d5d97fcb",
-              "title": "Read the navigation keys aloud",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.6d524a17",
-              "title": "Speak the lock key",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.e9b26889",
-              "title": "Speak modifier keys aloud",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.d43e692e",
-              "title": "Narrator key",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Caps Lock",
-                "Insert"
-              ],
-              "value": "Caps Lock"
-            },
-            {
-              "id": "narrator.15a20ebd",
-              "title": "Activate touch keys when raising your hand",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.94935b9e",
-              "title": "Mouse reading screen",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.d26dc234",
-              "title": "Cursor follows mouse",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.ec048ee8",
-              "title": "Show Narrator cursor",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.e1afa623",
-              "title": "Synchronize text cursor",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.46d9f44c",
-              "title": "Synchronize system focus",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "narrator.7f4b6188",
-              "title": "Narrator extension",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            }
-          ]
-        }
-      ],
-      "children": []
-    },
-    {
-      "id": "accessibility-hearing",
-      "category": "accessibility",
-      "title": "Hearing",
-      "description": "Audio assistance and captions",
-      "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "children": [],
-      "sources": [
-        "app-appearance"
-      ],
-      "windowsUris": [
-        "ms-settings:easeofaccess-audio",
-        "ms-settings:easeofaccess-closedcaptioning"
-      ],
-      "sections": [
-        {
-          "title": "Audio assistance",
-          "controls": [
-            {
-              "id": "accessibility-audio.1a90a9eb",
-              "title": "Mono audio",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-audio.49a25e92",
-              "title": "Audio notification flashing",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Never",
-                "Title bar",
-                "Activity window",
-                "Entire screen"
-              ],
-              "value": "Never"
-            }
-          ]
-        },
-        {
-          "title": "Captions",
-          "controls": [
-            {
-              "id": "captions.ac8a8db0",
-              "title": "Live subtitles",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "captions.ddbbae5a",
-              "title": "Filter indecent content",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "captions.d31e8823",
-              "title": "Subtitle position",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Top",
-                "Bottom",
-                "Float"
-              ],
-              "value": "Top"
-            },
-            {
-              "id": "captions.41085f11",
-              "title": "Subtitle style",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Default",
-                "Black text on white background",
-                "Large text",
-                "Customization"
-              ],
-              "value": "Default"
-            },
-            {
-              "id": "captions.9fe387bc",
-              "title": "Edit subtitle style",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
+              "availability": "available",
+              "reason": "Open Orca’s speech, braille and keyboard preferences.",
+              "value": "Open"
             }
           ]
         }
@@ -7730,12 +6405,17 @@
     {
       "id": "accessibility-interaction",
       "category": "accessibility",
-      "title": "Interaction",
-      "description": "Keyboard assistance, mouse keys and input shortcuts",
+      "title": "Keyboard behavior",
+      "description": "Set keyboard repeat speed, Num Lock and layout-dependent shortcuts.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-      "children": [],
+      "availability": "available",
+      "reason": "Applies keyboard preferences through Hyprland.",
+      "children": [
+        "keyboard-shortcuts",
+        "language",
+        "mouse",
+        "touchpad"
+      ],
       "sources": [
         "app-appearance",
         "hypr-options"
@@ -7746,326 +6426,18 @@
       ],
       "sections": [
         {
-          "title": "Sticky keys",
+          "title": "Typing",
           "controls": [
-            {
-              "id": "accessibility-keyboard.68b234ce",
-              "title": "Sticky Keys",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.841c4322",
-              "title": "Sticky Keys Shortcuts",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.715c940f",
-              "title": "Show sticky keys icon",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.fb47ad4a",
-              "title": "Press the lock modifier key twice in succession",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.14c24f2f",
-              "title": "Close when two keys are pressed simultaneously",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.97f39b35",
-              "title": "Play a sound when a shortcut key is pressed and released",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            }
-          ]
-        },
-        {
-          "title": "Filter keys",
-          "controls": [
-            {
-              "id": "accessibility-keyboard.97ddab93",
-              "title": "Filter keys",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.92ad3aa0",
-              "title": "Filter key shortcuts",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.5d234460",
-              "title": "Show filter key icon",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.5b712c8f",
-              "title": "Prompt sound when pressing the key",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.643a1e0a",
-              "title": "Ignore fast keystrokes",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.1ce6181f",
-              "title": "Wait before accepting keystrokes",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "0.5 seconds",
-                "1 second",
-                "2 seconds"
-              ],
-              "value": "0.5 seconds"
-            },
-            {
-              "id": "accessibility-keyboard.d556de2d",
-              "title": "Ignore accidental repeated keystrokes",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.bc491238",
-              "title": "Wait for repeated keystrokes",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "0.5 seconds",
-                "1 second",
-                "2 seconds"
-              ],
-              "value": "0.5 seconds"
-            },
-            {
-              "id": "accessibility-keyboard.a272bfd3",
-              "title": "Ignore repeated keystrokes",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.676ac6a7",
-              "title": "First repeat wait",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "0.5 seconds",
-                "1 second",
-                "2 seconds"
-              ],
-              "value": "0.5 seconds"
-            },
-            {
-              "id": "accessibility-keyboard.a0212e71",
-              "title": "Subsequent repeated waiting",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "0.3 seconds",
-                "0.5 seconds",
-                "1 second"
-              ],
-              "value": "0.3 seconds"
-            }
-          ]
-        },
-        {
-          "title": "Other keyboard options",
-          "controls": [
-            {
-              "id": "accessibility-keyboard.9667278b",
-              "title": "Switch key",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.84b1c363",
-              "title": "Auxiliary key notification",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.0c6593c1",
-              "title": "Play sound when switching auxiliary keys on and off",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.791e84ff",
-              "title": "Underline access keys",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.cc8561a8",
-              "title": "Print Screen opens the screenshot",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "accessibility-keyboard.8654a9c6",
-              "title": "On-screen keyboard",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            }
-          ]
-        },
-        {
-          "title": "Mouse keys",
-          "controls": [
-            {
-              "id": "mouse-keys.af8ff2e3",
-              "title": "Mouse keys",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "mouse-keys.2625b861",
-              "title": "Only used when Num Lock is on",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "mouse-keys.21f5aea4",
-              "title": "Show mouse button icon",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "mouse-keys.28c033e9",
-              "title": "Ctrl accelerates and Shift decelerates",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "mouse-keys.7754307e",
-              "title": "Mouse key speed",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            },
-            {
-              "id": "mouse-keys.06700d63",
-              "title": "Mouse key acceleration",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": 50,
-              "min": 0,
-              "max": 100,
-              "unit": "%"
-            }
-          ]
-        },
-        {
-          "title": "Advanced",
-          "collapsed": true,
-          "controls": [
-            {
-              "id": "accessibility-keyboard.compositor-numlock-by-default",
-              "title": "Keyboard: Enable Num Lock by default (numlock_by_default)",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": false,
-              "referencePath": [
-                "hypr-options",
-                "input",
-                "numlock_by_default"
-              ]
-            },
-            {
-              "id": "accessibility-keyboard.compositor-repeat-delay",
-              "title": "Keyboard: Key repeat delay (repeat_delay)",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": 600.0,
-              "min": 0.0,
-              "max": 2000.0,
-              "unit": "",
-              "referencePath": [
-                "hypr-options",
-                "input",
-                "repeat_delay"
-              ]
-            },
             {
               "id": "accessibility-keyboard.compositor-repeat-rate",
-              "title": "Keyboard: Key repetition frequency (repeat_rate)",
+              "title": "Key repeat rate",
               "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
+              "availability": "available",
+              "reason": "Uses the Hyprland keyboard configuration.",
               "value": 25.0,
               "min": 0.0,
               "max": 200.0,
-              "unit": "",
+              "unit": "Hz",
               "referencePath": [
                 "hypr-options",
                 "input",
@@ -8073,62 +6445,67 @@
               ]
             },
             {
-              "id": "accessibility-keyboard.compositor-resolve-binds-by-sym",
-              "title": "Keyboard: Resolve shortcut keys according to the current layout (resolve_binds_by_sym)",
+              "id": "accessibility-keyboard.compositor-repeat-delay",
+              "title": "Key repeat delay",
+              "type": "slider",
+              "availability": "available",
+              "reason": "Uses the Hyprland keyboard configuration.",
+              "value": 600.0,
+              "min": 0.0,
+              "max": 2000.0,
+              "unit": "ms",
+              "referencePath": [
+                "hypr-options",
+                "input",
+                "repeat_delay"
+              ]
+            },
+            {
+              "id": "accessibility-keyboard.compositor-numlock-by-default",
+              "title": "Num Lock at startup",
               "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
+              "availability": "available",
+              "reason": "Uses the Hyprland keyboard configuration.",
+              "value": false,
+              "referencePath": [
+                "hypr-options",
+                "input",
+                "numlock_by_default"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Advanced",
+          "controls": [
+            {
+              "id": "accessibility-keyboard.compositor-resolve-binds-by-sym",
+              "title": "Match shortcuts to the active layout",
+              "type": "toggle",
+              "availability": "available",
+              "reason": "Uses the Hyprland keyboard configuration.",
               "value": false,
               "referencePath": [
                 "hypr-options",
                 "input",
                 "resolve_binds_by_sym"
               ]
-            },
-            {
-              "id": "accessibility-keyboard.virtual-release-pressed-on-close",
-              "title": "Virtual keyboard: release pressed on close (release_pressed_on_close)",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": false,
-              "referencePath": [
-                "hypr-options",
-                "input.virtualkeyboard",
-                "release_pressed_on_close"
-              ]
-            },
-            {
-              "id": "accessibility-keyboard.virtual-share-states",
-              "title": "Virtual keyboard: share states (share_states)",
-              "type": "slider",
-              "availability": "planned",
-              "reason": "Not yet implemented; Hyprland settings are only for interface preview, component installation, versions and available interfaces need to be verified in the future, and the current system will not be read or modified.",
-              "value": 2.0,
-              "min": 0.0,
-              "max": 2.0,
-              "unit": "",
-              "referencePath": [
-                "hypr-options",
-                "input.virtualkeyboard",
-                "share_states"
-              ]
             }
           ],
-          "description": "Planned compositor options from Hyprland configuration options, HyprViz page organization."
+          "collapsed": true
         }
       ]
     },
     {
       "id": "search-index",
       "category": "privacy",
-      "title": "Search and indexing",
-      "description": "Index range, exclusion directory and diagnosis",
+      "title": "File indexing",
+      "description": "Choose which folders LocalSearch indexes.",
       "preview": "none",
-      "availability": "planned",
-      "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
+      "availability": "available",
+      "reason": "Reads the folder lists owned by LocalSearch when installed.",
       "sources": [
-        "uris"
+        "localsearch"
       ],
       "windowsUris": [
         "ms-settings:search",
@@ -8136,59 +6513,31 @@
       ],
       "sections": [
         {
-          "title": "Settings",
+          "title": "Indexed folders",
           "controls": [
             {
-              "id": "search-index.acf33b0f",
-              "title": "Find files",
-              "type": "choice",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "options": [
-                "Classic",
-                "Enhancement"
-              ],
-              "value": "Classic"
-            },
-            {
-              "id": "search-index.5fc76958",
-              "title": "Respect power settings when indexing",
-              "type": "toggle",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": false
-            },
-            {
-              "id": "search-index.cd42d36e",
-              "title": "Add excluded folders",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "search-index.0690cd83",
-              "title": "Advanced indexing options",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "search-index.d4c992e9",
-              "title": "Index troubleshooting",
-              "type": "action",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Configuration"
-            },
-            {
-              "id": "search-index.5a5afb60",
-              "title": "Index status",
+              "id": "search-index.folders",
+              "title": "Indexed folders",
               "type": "info",
-              "availability": "planned",
-              "reason": "Not yet implemented; only the interface is displayed here, and system settings will not be read or changed.",
-              "value": "Not read"
+              "availability": "available",
+              "reason": "Lists indexed folders and whether their subfolders are included.",
+              "value": "Folders"
+            },
+            {
+              "id": "search-index.add-folder",
+              "title": "Add folder",
+              "type": "action",
+              "availability": "available",
+              "reason": "Choose a folder to include in the search index.",
+              "value": "Open"
+            },
+            {
+              "id": "search-index.remove-folder",
+              "title": "Remove folder",
+              "type": "action",
+              "availability": "available",
+              "reason": "Stop indexing the selected folder. Its files stay on disk.",
+              "value": "Open"
             }
           ]
         }
@@ -8318,7 +6667,7 @@
     },
     {
       "id": "passkeys",
-      "category": "accounts",
+      "category": "privacy",
       "title": "Passkeys",
       "description": "Manage passkeys on a USB security key or open Google Password Manager.",
       "preview": "none",
@@ -8378,14 +6727,17 @@
     {
       "id": "system-more",
       "category": "system",
-      "title": "More",
-      "description": "External settings applications",
+      "title": "Desktop tools",
+      "description": "Open desktop utilities for device pairing, file sharing, remote access and focus timers.",
       "preview": "none",
       "availability": "available",
       "reason": "Open an installed external configuration application. Each tool owns its settings; unavailable tools are hidden.",
       "sources": [
         "kde-settings",
-        "gnome-settings"
+        "gnome-settings",
+        "kde-connect",
+        "rustdesk",
+        "gnome-pomodoro"
       ],
       "windowsUris": [],
       "sections": [
@@ -8397,7 +6749,7 @@
               "title": "KDE System Settings",
               "type": "action",
               "availability": "available",
-              "reason": "Open an installed external configuration application. Each tool owns its settings; unavailable tools are hidden.",
+              "reason": "Open KDE system preferences.",
               "value": "Open"
             },
             {
@@ -8405,7 +6757,7 @@
               "title": "GNOME Settings",
               "type": "action",
               "availability": "available",
-              "reason": "Open an installed external configuration application. Each tool owns its settings; unavailable tools are hidden.",
+              "reason": "Open GNOME system preferences.",
               "value": "Open"
             },
             {
@@ -8413,7 +6765,31 @@
               "title": "LocalSend",
               "type": "action",
               "availability": "available",
-              "reason": "Open installed LocalSend to share files with nearby devices. LocalSend manages its own configuration; the entry is hidden when it is not installed.",
+              "reason": "Share files with nearby devices.",
+              "value": "Open"
+            },
+            {
+              "id": "system-more.kdeconnect",
+              "title": "KDE Connect",
+              "type": "action",
+              "availability": "available",
+              "reason": "Pair a phone and manage connected devices.",
+              "value": "Open"
+            },
+            {
+              "id": "system-more.rustdesk",
+              "title": "RustDesk",
+              "type": "action",
+              "availability": "available",
+              "reason": "Open the remote desktop application to manage access and sessions.",
+              "value": "Open"
+            },
+            {
+              "id": "system-more.pomodoro",
+              "title": "Pomodoro",
+              "type": "action",
+              "availability": "available",
+              "reason": "Set focus and break timers.",
               "value": "Open"
             }
           ]
@@ -8424,8 +6800,8 @@
     {
       "id": "appearance-more",
       "category": "appearance",
-      "title": "More",
-      "description": "External settings applications",
+      "title": "Appearance tools",
+      "description": "Open installed theme editors and RGB lighting controls.",
       "preview": "none",
       "availability": "available",
       "reason": "Open an installed external configuration application. Each tool owns its settings; unavailable tools are hidden.",
@@ -8433,7 +6809,8 @@
         "qt6ct",
         "kvantum",
         "nwg-look",
-        "gnome-tweaks"
+        "gnome-tweaks",
+        "openrgb"
       ],
       "windowsUris": [],
       "sections": [
@@ -8445,7 +6822,7 @@
               "title": "Qt 6 Settings",
               "type": "action",
               "availability": "available",
-              "reason": "Open an installed external configuration application. Each tool owns its settings; unavailable tools are hidden.",
+              "reason": "Choose themes and fonts for Qt 6 applications.",
               "value": "Open"
             },
             {
@@ -8453,7 +6830,7 @@
               "title": "Kvantum Manager",
               "type": "action",
               "availability": "available",
-              "reason": "Open an installed external configuration application. Each tool owns its settings; unavailable tools are hidden.",
+              "reason": "Manage Kvantum themes for Qt applications.",
               "value": "Open"
             },
             {
@@ -8461,7 +6838,7 @@
               "title": "GTK Settings",
               "type": "action",
               "availability": "available",
-              "reason": "Open an installed external configuration application. Each tool owns its settings; unavailable tools are hidden.",
+              "reason": "Choose the appearance of GTK applications.",
               "value": "Open"
             },
             {
@@ -8469,7 +6846,15 @@
               "title": "GNOME Tweaks",
               "type": "action",
               "availability": "available",
-              "reason": "Open an installed external configuration application. Each tool owns its settings; unavailable tools are hidden.",
+              "reason": "Adjust GNOME appearance preferences.",
+              "value": "Open"
+            },
+            {
+              "id": "appearance-more.openrgb",
+              "title": "OpenRGB",
+              "type": "action",
+              "availability": "available",
+              "reason": "Configure lighting on supported RGB devices.",
               "value": "Open"
             }
           ]

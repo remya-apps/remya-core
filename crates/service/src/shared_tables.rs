@@ -1,11 +1,14 @@
 //! Versioned shared Remya preference files with one table of strings or font lists.
 use remya_appearance::SystemThemeMode;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 
 pub const STYLE: &str = "themes.material-style-variant";
 pub const MODE: &str = "themes.material-theme-mode";
 pub const CONTRAST: &str = "themes.material-contrast";
+pub const BACKUP_EXPORT: &str = "backup.configuration-export";
+pub const BACKUP_RESTORE: &str = "backup.configuration-restore";
 
 pub const TIME_FORMAT: &str = "formats.time-format";
 pub const TIME_PATTERN: &str = "formats.time-pattern";
@@ -315,6 +318,49 @@ fn write(path: &std::path::Path, value: &Value) -> Result<(), String> {
     remya_display::atomic_write(path, text.as_bytes())
 }
 
+const THEME_BACKUP_MAX_BYTES: usize = 4096;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ThemeBackup {
+    version: u8,
+    theme: ThemeBackupValues,
+}
+
+// Unlike live configuration files, backups must contain every setting.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ThemeBackupValues {
+    style_variant: String,
+    theme_mode: String,
+    contrast: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ThemeBackupReview {
+    current: ThemeBackup,
+    backup: ThemeBackup,
+}
+
+fn read_theme_backup<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, String> {
+    if raw.len() > THEME_BACKUP_MAX_BYTES {
+        return Err(invalid("Theme backup input must be 4 KiB or less."));
+    }
+    serde_json::from_str(raw).map_err(|_| invalid("Invalid theme backup or restore review."))
+}
+
+impl ThemeBackup {
+    fn validate(self) -> Result<Value, String> {
+        if self.version != 1 {
+            return Err(invalid("Unsupported theme backup version."));
+        }
+        THEME
+            .normalize(serde_json::to_value(self).expect("serializable theme backup"))
+            .map_err(|error| invalid(&error))
+    }
+}
+
 /// A file-backed shared Remya preference, serialized independently of system refreshes.
 pub struct SharedFile {
     table: &'static Table,
@@ -390,10 +436,44 @@ impl SharedFile {
             .table
             .with(self.read()?, id, value)
             .map_err(|error| invalid(&error))?;
+        self.persist(next)
+    }
+
+    fn persist(&mut self, next: Value) -> Result<Value, String> {
         write(&self.path, &next)?;
         self.value = next;
         self.error = None;
         Ok(self.value.clone())
+    }
+
+    fn read_theme_backup_current(&self) -> Result<Value, String> {
+        debug_assert_eq!(self.name(), THEME.name);
+        match load(&self.path)? {
+            Some(value) => THEME.normalize(value),
+            None => Ok(self.initial.clone().expect("initial shared theme")),
+        }
+    }
+
+    pub fn preview_theme_backup(&self, raw: &str) -> Result<Value, String> {
+        let backup = read_theme_backup::<ThemeBackup>(raw)?.validate()?;
+        let current = self.read_theme_backup_current()?;
+        Ok(json!({"current": current, "backup": backup}))
+    }
+
+    pub fn restore_theme_backup(&mut self, raw: &str) -> Result<Value, String> {
+        let review = read_theme_backup::<ThemeBackupReview>(raw)?;
+        let expected = review.current.validate()?;
+        let backup = review.backup.validate()?;
+        let current = self.read_theme_backup_current()?;
+        if current != expected {
+            return Err("OperationFailed:The theme changed. Review the backup again.".into());
+        }
+        if current == backup {
+            self.value = current;
+            self.error = None;
+            return Ok(self.value.clone());
+        }
+        self.persist(backup)
     }
 
     /// `Get(id)` for one of the table's settings.
@@ -567,5 +647,64 @@ mod tests {
         assert!(theme.read().is_err());
         assert!(theme.refresh_theme(None).is_err());
         assert_eq!(theme.value, next);
+    }
+
+    #[test]
+    fn theme_backup_rejects_invalid_and_stale_reviews_before_writing() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("theme.toml");
+        let mut theme = SharedFile::theme(path.clone());
+        let backup = json!({
+            "version": 1,
+            "theme": {"style_variant": "expressive", "theme_mode": "dark", "contrast": "high"}
+        });
+        for invalid in [
+            " ".repeat(THEME_BACKUP_MAX_BYTES + 1),
+            r#"{"version":2,"theme":{"style_variant":"expressive","theme_mode":"dark","contrast":"high"}}"#.into(),
+            r#"{"version":1,"theme":{"style_variant":"expressive","theme_mode":"dark"}}"#.into(),
+            r#"{"version":1,"theme":{"style_variant":"expressive","theme_mode":"dark","contrast":"max"}}"#.into(),
+            r##"{"version":1,"theme":{"style_variant":"expressive","theme_mode":"dark","contrast":"high","accent":"#FFFFFF"}}"##.into(),
+            r#"{"version":1,"version":1,"theme":{"style_variant":"expressive","theme_mode":"dark","contrast":"high"}}"#.into(),
+        ] {
+            assert!(
+                theme
+                    .preview_theme_backup(&invalid)
+                    .unwrap_err()
+                    .starts_with("InvalidArgument:")
+            );
+        }
+        let review = theme.preview_theme_backup(&backup.to_string()).unwrap();
+        assert_eq!(
+            review,
+            json!({"current": THEME.defaults(), "backup": backup})
+        );
+        assert!(!path.exists(), "review should never create a theme file");
+
+        let modified = theme.set(MODE, "dark").unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(
+            theme
+                .restore_theme_backup(&review.to_string())
+                .unwrap_err()
+                .starts_with("OperationFailed:The theme changed")
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        let review = theme.preview_theme_backup(&backup.to_string()).unwrap();
+        assert_eq!(review["current"], modified);
+        let mut invalid_review = review.clone();
+        invalid_review["backup"]["theme"]["contrast"] = json!("max");
+        assert!(
+            theme
+                .restore_theme_backup(&invalid_review.to_string())
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        assert_eq!(
+            theme.restore_theme_backup(&review.to_string()).unwrap(),
+            backup
+        );
+        assert_eq!(theme.read().unwrap(), backup);
     }
 }

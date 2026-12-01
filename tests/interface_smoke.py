@@ -161,7 +161,43 @@ def night_light_checks():
     assert state['conflict'] is False and state['temperature'] == 6000
     for bad in ('999', 'warm'):
         assert 'InvalidArgument' in cli('set', 'night-light.temperature', bad, ok=False)
-    assert 'Unavailable' in cli('set', 'night-light.50840111', 'Set hours', ok=False)
+
+
+def search_index_checks():
+    state = cli('get', 'search-index')
+    assert state == dbus('Get', 'search-index')
+    if not state['available']:
+        assert state['error'] and not state['folders']
+        return
+    home = Path(os.environ['HOME'])
+    assert {'entry': '$HOME', 'path': str(home), 'recursive': True, 'writable': True} in state['folders']
+    folder = home / ('File search folder with spaces ' * 4).rstrip()
+    folder.mkdir()
+    sample = folder / 'keep.txt'
+    sample.write_text('Keep this file')
+    other = home / 'Another folder'
+    other.mkdir()
+    for path, recursive in [(folder, False), (other, True)]:
+        value = json.dumps({'path': str(path), 'recursive': recursive})
+        result = cli('set', 'search-index.add-folder', value)
+        assert result == dbus('Get', 'search-index')
+        assert {'entry': str(path), 'path': str(path), 'recursive': recursive,
+                'writable': True} in result['folders']
+        key = 'index-recursive-directories' if recursive else 'index-single-directories'
+        assert str(path) in _smoke.run('gsettings', 'get', 'org.freedesktop.Tracker3.Miner.Files', key).stdout
+    assert 'InvalidArgument' in cli('set', 'search-index.add-folder',
+                                   '{"path":"relative","recursive":false}', ok=False)
+    assert 'InvalidArgument' in cli('set', 'search-index.remove-folder',
+                                   json.dumps({'entry': str(folder), 'recursive': True}), ok=False)
+    other.rmdir()
+    for path, recursive in [(folder, False), (other, True)]:
+        value = json.dumps({'entry': str(path), 'recursive': recursive})
+        result = dbus('Set', 'search-index.remove-folder', json.dumps(value))
+        assert result == cli('get', 'search-index')
+        key = 'index-recursive-directories' if recursive else 'index-single-directories'
+        assert str(path) not in _smoke.run('gsettings', 'get', 'org.freedesktop.Tracker3.Miner.Files', key).stdout
+    assert result == state
+    assert sample.read_text() == 'Keep this file'
 
 
 def default_apps_checks():
@@ -447,13 +483,53 @@ def theme_checks():
     assert dbus('Get', 'typography.display-fonts')['value'] == json.loads(fonts)
     assert 'InvalidArgument' in cli('set', 'typography.emoji-fonts', 'Noto Color Emoji', ok=False)
     assert dbus('Set', 'typography.display-fonts', '[]') == typography
+    theme_backup_checks()
+
+
+def theme_backup_checks():
+    export = 'backup.configuration-export'
+    restore = 'backup.configuration-restore'
+    backup = cli('get', export)
+    assert backup == dbus('Get', export)
+    assert backup == dbus('Get', 'theme')
+    assert cli('get', restore)['value'] == {'preview_method': 'PreviewThemeBackup'}
+    system_mode = cli('get', 'system')['mode']
+    current = cli('set', 'themes.material-style-variant', 'fidelity')
+    review = dbus('PreviewThemeBackup', json.dumps(backup))
+    assert review == {'current': current, 'backup': backup}
+    assert cli('theme-backup-preview', json.dumps(backup)) == review
+    assert cli('get', 'theme') == current
+
+    changed = dbus('Set', 'themes.material-contrast', 'medium')
+    stale = dbus('Set', restore, json.dumps(review), ok=False)
+    assert 'OperationFailed' in stale and 'Review the backup again' in stale
+    assert cli('get', 'theme') == changed
+    review = cli('theme-backup-preview', json.dumps(backup))
+
+    watcher = subprocess.Popen([str(ROOT / 'target/release/remya'), 'watch', 'theme'],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert select.select([watcher.stdout], [], [], 10)[0]
+        assert json.loads(watcher.stdout.readline())['value'] == changed
+        result = subprocess.run(
+            [str(ROOT / 'target/release/remya'), 'set', restore, '-'],
+            input=json.dumps(review), capture_output=True, text=True, check=True, timeout=40,
+        )
+        assert json.loads(result.stdout) == backup
+        assert select.select([watcher.stdout], [], [], 10)[0], 'Theme restore did not emit Changed'
+        assert json.loads(watcher.stdout.readline()) == {'topic': 'theme', 'value': backup}
+    finally:
+        watcher.terminate()
+        watcher.wait(timeout=5)
+    assert cli('get', 'theme') == backup
+    assert cli('get', 'system')['mode'] == system_mode
 
 def theme_session():
     service = subprocess.Popen([str(ROOT / 'target/release/remyad')])
     try:
         _smoke.wait_service_ready(timeout=10, process=service)
         theme_checks()
-        print('PASS: CLI/D-Bus shared theme contrast, desktop isolation, and explicit system application')
+        print('PASS: CLI/D-Bus shared themes, reviewed backup restore, desktop isolation, and explicit system application')
     finally:
         service.terminate()
         service.wait(timeout=10)
@@ -515,13 +591,13 @@ def session_checks():
         app_preferences_checks()
         tools = cli('get', 'input-method-tools')
         assert tools == dbus('Get', 'input-method-tools')
-        for group in ('time','system','appearance'):
+        for group in ('time','system','appearance','accessibility'):
             assert cli('get','external-tools:'+group) == dbus('Get','external-tools:'+group)
         assert 'InvalidArgument' in cli('get','external-tools:unknown',ok=False)
         for tool in cli('get','external-tools:system')['tools']:
             if tool.get('launch_error'):
                 assert 'Unavailable' in cli('set',tool['id'],'open',ok=False)
-        for group, entries in {'system':[('system-more.kde','systemsettings'),('system-more.gnome','gnome-control-center'),('system-more.localsend','localsend')],'appearance':[('appearance-more.qt6ct','qt6ct'),('appearance-more.kvantum','kvantummanager'),('appearance-more.gtk','nwg-look'),('appearance-more.gnome-tweaks','gnome-tweaks')]}.items():
+        for group, entries in {'system':[('system-more.kde','systemsettings'),('system-more.gnome','gnome-control-center'),('system-more.localsend','localsend'),('system-more.kdeconnect','kdeconnect-app'),('system-more.rustdesk','rustdesk'),('system-more.pomodoro','gnome-pomodoro')],'appearance':[('appearance-more.qt6ct','qt6ct'),('appearance-more.kvantum','kvantummanager'),('appearance-more.gtk','nwg-look'),('appearance-more.gnome-tweaks','gnome-tweaks'),('appearance-more.openrgb','openrgb')],'accessibility':[('accessibility-more.orca','orca')]}.items():
             assert {t['id'] for t in cli('get','external-tools:'+group)['tools']} == {id for id,binary in entries if os.access('/usr/bin/'+binary,os.X_OK)}
         assert {t['id'] for t in tools['tools']} == {id for id, binary in [('time-more.fcitx5','fcitx5-configtool'),('time-more.ibus','ibus-setup')] if os.access('/usr/bin/'+binary, os.X_OK)}
         assert 'InvalidArgument' in cli('set','time-more.fcitx5','invalid',ok=False)
@@ -531,6 +607,7 @@ def session_checks():
         default_apps_checks()
         startup_checks()
         night_light_checks()
+        search_index_checks()
         installed_apps_checks()
         if (Path(os.environ['HOME']) / 'Downloads %/Grid Craft.AppImage').exists():
             appimages_checks()

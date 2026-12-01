@@ -6,6 +6,8 @@ Remy'a Settings draws design inspiration and comparative benchmarks from modern 
 
 This document records the initial desktop reference catalog researched for baseline comparative analysis (188 pages and 1,251 controls); `advanced-display` later moved into a collapsed section of `display`, which also took over its `ms-settings:display-advanced` entry. The later additive Hyprland catalog extension is documented separately in [Hyprland research](hyprland-settings-research.md).
 
+For the current Linux dispositions of these reference designs, see the [Hyprland catalog review](hyprland-settings-research.md#current-linux-catalog). The following sections describe the original research and prototype.
+
 ## Evidence and limits
 
 Microsoft publishes a [Settings navigation guide](https://support.microsoft.com/en-us/windows/experience/exploring-windows-settings), a [page URI reference](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings), and a [Windows 11 backup settings catalog](https://learn.microsoft.com/en-us/windows/configuration/windows-backup/catalog?pivots=windows-11). These are complementary inventories, not a published internal schema for every Windows Settings control. Availability varies by OS release, edition, hardware, installed applications, organization policy, account, and staged feature rollout.

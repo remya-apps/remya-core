@@ -69,7 +69,7 @@ states and sampling interruptions remain explicit; gaps are never filled with
 invented battery levels or sleep. Timestamps are UTC Unix seconds. A clock jump
 creates a gap, and cursor order follows insertion IDs.
 
-History queries return raw events plus preceding state/session/battery context for range clipping. The battery usage page shows the last 24 hours or 7 days with a theme-colored fl_chart line/area chart and observed-duration bars. Unobserved time is reported separately; gaps break the curve. Per-application battery usage remains planned. fl_chart uses the MIT license.
+History queries return raw events plus preceding state/session/battery context for range clipping. The battery usage page shows the last 24 hours or 7 days with a theme-colored fl_chart line/area chart and observed-duration bars. Unobserved time is reported separately; gaps break the curve. Battery and line-power readings describe the whole device. The history contains no process-level energy measurements. fl_chart uses the MIT license.
 
 ## Public operations
 

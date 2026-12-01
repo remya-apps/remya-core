@@ -1910,20 +1910,6 @@
       "documentedLimits": ""
     },
     {
-      "control": "touch.mapping-enabled",
-      "page": "touch",
-      "source": "hypr-options",
-      "key": "enabled",
-      "reference": [
-        "hypr-options",
-        "input.touchdevice",
-        "enabled"
-      ],
-      "nativeType": "bool",
-      "documentedDefault": "`true`",
-      "documentedLimits": ""
-    },
-    {
       "control": "touch.mapping-output",
       "page": "touch",
       "source": "hypr-options",
@@ -1936,48 +1922,6 @@
       "nativeType": "string",
       "documentedDefault": "[[Auto]]",
       "documentedLimits": ""
-    },
-    {
-      "control": "touch.mapping-transform",
-      "page": "touch",
-      "source": "hypr-options",
-      "key": "transform",
-      "reference": [
-        "hypr-options",
-        "input.touchdevice",
-        "transform"
-      ],
-      "nativeType": "int",
-      "documentedDefault": "`0`",
-      "documentedLimits": "[0 - 6]"
-    },
-    {
-      "control": "accessibility-keyboard.virtual-release-pressed-on-close",
-      "page": "accessibility-interaction",
-      "source": "hypr-options",
-      "key": "release-pressed-on-close",
-      "reference": [
-        "hypr-options",
-        "input.virtualkeyboard",
-        "release_pressed_on_close"
-      ],
-      "nativeType": "bool",
-      "documentedDefault": "`false`",
-      "documentedLimits": ""
-    },
-    {
-      "control": "accessibility-keyboard.virtual-share-states",
-      "page": "accessibility-interaction",
-      "source": "hypr-options",
-      "key": "share-states",
-      "reference": [
-        "hypr-options",
-        "input.virtualkeyboard",
-        "share_states"
-      ],
-      "nativeType": "int",
-      "documentedDefault": "`2`",
-      "documentedLimits": "[0 - 2]"
     },
     {
       "control": "background.fallback-color",
@@ -2208,34 +2152,6 @@
       "verification": "Rust input/desktop tests; test/desktop_smoke.py (nested Hyprland 0.57); test/multitasking_cursor_test.dart"
     },
     {
-      "control": "hypr-input-capture.capture-modifiers",
-      "page": "hypr-input-capture",
-      "source": "hypr-options",
-      "key": "capture-modifiers",
-      "reference": [
-        "hypr-options",
-        "input-capture",
-        "capture_modifiers"
-      ],
-      "nativeType": "bool",
-      "documentedDefault": "`false`",
-      "documentedLimits": ""
-    },
-    {
-      "control": "hypr-input-capture.enforce-barriers",
-      "page": "hypr-input-capture",
-      "source": "hypr-options",
-      "key": "enforce-barriers",
-      "reference": [
-        "hypr-options",
-        "input-capture",
-        "enforce_barriers"
-      ],
-      "nativeType": "bool",
-      "documentedDefault": "`true`",
-      "documentedLimits": ""
-    },
-    {
       "control": "cursor.theme",
       "page": "cursor",
       "source": "hypr-cursor",
@@ -2258,66 +2174,6 @@
       ],
       "availability": "available",
       "verification": "Rust appearance packs tests; test/multitasking_cursor_test.dart; installed release check"
-    },
-    {
-      "control": "backup.configuration-scope",
-      "page": "backup",
-      "source": "nwg-config-project",
-      "key": "scope",
-      "reference": [
-        "nwg-config-project",
-        "scope"
-      ]
-    },
-    {
-      "control": "backup.configuration-create",
-      "page": "backup",
-      "source": "nwg-config-project",
-      "key": "create",
-      "reference": [
-        "nwg-config-project",
-        "create"
-      ]
-    },
-    {
-      "control": "backup.configuration-restore",
-      "page": "backup",
-      "source": "nwg-config-project",
-      "key": "restore",
-      "reference": [
-        "nwg-config-project",
-        "restore"
-      ]
-    },
-    {
-      "control": "backup.configuration-import",
-      "page": "backup",
-      "source": "nwg-config-project",
-      "key": "import",
-      "reference": [
-        "nwg-config-project",
-        "import"
-      ]
-    },
-    {
-      "control": "backup.configuration-export",
-      "page": "backup",
-      "source": "nwg-config-project",
-      "key": "export",
-      "reference": [
-        "nwg-config-project",
-        "export"
-      ]
-    },
-    {
-      "control": "backup.configuration-preview",
-      "page": "backup",
-      "source": "nwg-config-project",
-      "key": "preview",
-      "reference": [
-        "nwg-config-project",
-        "preview"
-      ]
     },
     {
       "control": "sound.pipewire-profile",
@@ -3552,6 +3408,50 @@
       "documentedLimits": "",
       "availability": "available",
       "verification": "Rust input/desktop tests; test/desktop_smoke.py (nested Hyprland 0.57)"
+    },
+    {
+      "control": "magnifier.zoom-factor",
+      "page": "accessibility-vision",
+      "source": "hypr-options",
+      "key": "zoom_factor",
+      "reference": [
+        "hypr-options",
+        "cursor",
+        "zoom_factor"
+      ]
+    },
+    {
+      "control": "magnifier.zoom-detached-camera",
+      "page": "accessibility-vision",
+      "source": "hypr-options",
+      "key": "zoom_detached_camera",
+      "reference": [
+        "hypr-options",
+        "cursor",
+        "zoom_detached_camera"
+      ]
+    },
+    {
+      "control": "magnifier.zoom-rigid",
+      "page": "accessibility-vision",
+      "source": "hypr-options",
+      "key": "zoom_rigid",
+      "reference": [
+        "hypr-options",
+        "cursor",
+        "zoom_rigid"
+      ]
+    },
+    {
+      "control": "magnifier.zoom-disable-aa",
+      "page": "accessibility-vision",
+      "source": "hypr-options",
+      "key": "zoom_disable_aa",
+      "reference": [
+        "hypr-options",
+        "cursor",
+        "zoom_disable_aa"
+      ]
     }
   ]
 }
