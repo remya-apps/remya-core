@@ -414,6 +414,26 @@ opts![INPUT_OPTIONS:
         "binds:pass_mouse_when_bound",
         Kind::Bool
     ),
+    (
+        "accessibility-keyboard.compositor-numlock-by-default",
+        "input:numlock_by_default",
+        Kind::Bool
+    ),
+    (
+        "accessibility-keyboard.compositor-repeat-delay",
+        "input:repeat_delay",
+        Kind::Int(0, 2000)
+    ),
+    (
+        "accessibility-keyboard.compositor-repeat-rate",
+        "input:repeat_rate",
+        Kind::Int(0, 200)
+    ),
+    (
+        crate::SHORTCUTS_BY_SYMBOL,
+        "input:resolve_binds_by_sym",
+        Kind::Bool
+    ),
     ("language.keyboard-layouts", "input:kb_layout", Kind::Layouts),
     ("language.keyboard-options", "input:kb_options", Kind::XkbOptions),
 ];
@@ -518,6 +538,10 @@ opts![DESKTOP_OPTIONS:
     ("cursor.persistent-warps", "cursor:persistent_warps", Kind::Bool),
     ("cursor.hardware", "cursor:no_hardware_cursors", Kind::Int(0, 2)),
     ("cursor.enable-hyprcursor", "cursor:enable_hyprcursor", Kind::Bool),
+    ("magnifier.zoom-factor", "cursor:zoom_factor", Kind::Float(1.0, 10.0)),
+    ("magnifier.zoom-detached-camera", "cursor:zoom_detached_camera", Kind::Bool),
+    ("magnifier.zoom-rigid", "cursor:zoom_rigid", Kind::Bool),
+    ("magnifier.zoom-disable-aa", "cursor:zoom_disable_aa", Kind::Bool),
     ("multitasking.dwindle-force-split", "dwindle:force_split", Kind::Int(0, 2)),
     ("multitasking.dwindle-preserve-split", "dwindle:preserve_split", Kind::Bool),
     ("multitasking.dwindle-smart-split", "dwindle:smart_split", Kind::Bool),

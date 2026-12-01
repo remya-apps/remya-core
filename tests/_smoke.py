@@ -139,7 +139,7 @@ def nested_hyprland(prefix, hyprland_lua, *, extra_files=None, env_overrides=Non
 
         bus = subprocess.Popen(
             ['dbus-daemon', '--session', '--print-address', '--nofork'],
-            stdout=subprocess.PIPE, text=True,
+            stdout=subprocess.PIPE, text=True, env=isolated,
         )
         env = {
             **isolated,

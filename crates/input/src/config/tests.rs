@@ -101,6 +101,59 @@ fn values_are_validated_by_kind() {
 }
 
 #[test]
+fn keyboard_accessibility_and_magnifier_options_round_trip_in_their_groups() {
+    for (group, values) in [
+        (
+            &INPUT,
+            [
+                (
+                    "accessibility-keyboard.compositor-numlock-by-default",
+                    json!(true),
+                ),
+                (
+                    "accessibility-keyboard.compositor-repeat-delay",
+                    json!(2000),
+                ),
+                ("accessibility-keyboard.compositor-repeat-rate", json!(0)),
+                (
+                    "accessibility-keyboard.compositor-resolve-binds-by-sym",
+                    json!(true),
+                ),
+            ],
+        ),
+        (
+            &DESKTOP,
+            [
+                ("magnifier.zoom-factor", json!(2.25)),
+                ("magnifier.zoom-detached-camera", json!(false)),
+                ("magnifier.zoom-rigid", json!(true)),
+                ("magnifier.zoom-disable-aa", json!(false)),
+            ],
+        ),
+    ] {
+        let file = File {
+            options: values.into_iter().map(|(id, v)| (id.into(), v)).collect(),
+            ..File::default()
+        };
+        assert_eq!(parse(group, &render(group, &file)).unwrap(), file);
+    }
+    assert!(
+        INPUT
+            .option("accessibility-keyboard.compositor-repeat-rate")
+            .unwrap()
+            .validate(&json!(201))
+            .is_err()
+    );
+    assert!(
+        DESKTOP
+            .option("magnifier.zoom-factor")
+            .unwrap()
+            .validate(&json!(0.99))
+            .is_err()
+    );
+}
+
+#[test]
 fn require_block_is_added_once_and_guarded() {
     let main = "hl.config({})";
     let added = with_block(&INPUT, main).unwrap().unwrap();

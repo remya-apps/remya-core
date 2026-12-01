@@ -41,6 +41,7 @@ pub const RECORD: &str = "keyboard-shortcuts.record";
 pub const LIST: &str = "keyboard-shortcuts.list";
 pub const LOOKUP: &str = "keyboard-shortcuts.lookup:";
 pub const TOUCH_OUTPUT: &str = "touch.mapping-output";
+const SHORTCUTS_BY_SYMBOL: &str = "accessibility-keyboard.compositor-resolve-binds-by-sym";
 const RECORD_SUBMAP: &str = "remya-settings-record";
 pub const RULE_SET: &str = "workspaces.rule-set";
 pub const RULE_REMOVE: &str = "workspaces.rule-remove";
@@ -160,7 +161,7 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn layout(devices: &Value) -> Layout {
+fn layout(devices: &Value, match_active_layout: bool) -> Layout {
     let keyboards = devices["keyboards"].as_array().cloned().unwrap_or_default();
     let main = keyboards
         .iter()
@@ -175,6 +176,14 @@ fn layout(devices: &Value) -> Layout {
         layout: text("layout"),
         variant: text("variant"),
         options: text("options"),
+        group: if match_active_layout {
+            main["active_layout_index"]
+                .as_u64()
+                .and_then(|index| u32::try_from(index).ok())
+                .unwrap_or_default()
+        } else {
+            0
+        },
     }
 }
 
@@ -267,7 +276,10 @@ impl<H: Hypr> Input<H> {
                 .cloned()
                 .unwrap_or_default();
             self.observed.devices = self.hypr.json("devices")?;
-            self.observed.layout = layout(&self.observed.devices);
+            self.observed.layout = layout(
+                &self.observed.devices,
+                self.observed.options[SHORTCUTS_BY_SYMBOL] == true,
+            );
             self.observed.touch_displays.clear();
             self.observed.touch_error = None;
             if !self.observed.touchscreens().is_empty() {

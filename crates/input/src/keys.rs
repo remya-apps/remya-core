@@ -21,10 +21,12 @@ pub struct Layout {
     pub layout: String,
     pub variant: String,
     pub options: String,
+    pub group: xkb::LayoutIndex,
 }
 
 pub struct Keys {
     keymap: xkb::Keymap,
+    group: xkb::LayoutIndex,
 }
 
 fn lower(sym: Keysym) -> Keysym {
@@ -53,14 +55,21 @@ impl Keys {
             options,
             xkb::KEYMAP_COMPILE_NO_FLAGS,
         )
-        .map(|keymap| Self { keymap })
+        .map(|keymap| {
+            let group = if layout.group < keymap.num_layouts() {
+                layout.group
+            } else {
+                0
+            };
+            Self { keymap, group }
+        })
         .ok_or_else(|| format!("Cannot compile the {} keyboard layout", layout.layout))
     }
 
-    /// The unshifted symbol of an XKB keycode in the first layout, which is what binds match.
+    /// The unshifted symbol in the layout Hyprland uses to match shortcuts.
     pub fn sym(&self, code: u32) -> Option<Keysym> {
         self.keymap
-            .key_get_syms_by_level(xkb::Keycode::new(code), 0, 0)
+            .key_get_syms_by_level(xkb::Keycode::new(code), self.group, 0)
             .first()
             .copied()
             .filter(|s| s.raw() != 0)
@@ -218,6 +227,19 @@ mod tests {
             ..Layout::default()
         })
         .unwrap()
+    }
+
+    #[test]
+    fn shortcut_keycodes_follow_the_active_layout_only_in_symbol_mode() {
+        let devices = serde_json::json!({
+            "keyboards": [{"main": true, "layout": "us,fr", "active_layout_index": 1}]
+        });
+        let key = |by_symbol| {
+            let keys = Keys::new(&crate::layout(&devices, by_symbol)).unwrap();
+            label("code:24", Some(&keys))
+        };
+        assert_eq!(key(false), "Q");
+        assert_eq!(key(true), "A");
     }
 
     #[test]

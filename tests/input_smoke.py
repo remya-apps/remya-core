@@ -17,6 +17,7 @@ import _smoke
 ROOT = _smoke.ROOT
 SERVICE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "target/debug/remyad"
 MAIN = 'hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true } })\n' \
+    'hl.config({ input = { repeat_rate = 38 }, cursor = { zoom_factor = 1.25 } })\n' \
     'hl.bind("SUPER + Q", hl.dsp.window.close(), { description = "Window: Close" })\n' \
     'hl.bind("SUPER + J", hl.dsp.exec_cmd("true"))\n'
 
@@ -77,6 +78,41 @@ def main():
         call("Set", "mouse.natural-scroll", "true", ok=False)
         call("Resolve", "input", "settings")
         assert json.loads(hyprctl("-j", "getoption", "input:sensitivity"))["float"] == 0.4
+
+        # Older managed snapshots adopt the compositor's new fields without a conflict.
+        call("Manage", "desktop")
+        for group, prefix, key, expected in [
+            ("input", "accessibility-keyboard.compositor-", "repeat-rate", 38),
+            ("desktop", "magnifier.", "zoom-factor", 1.25),
+        ]:
+            snapshot = config / "remya/system" / f"{group}.toml"
+            original = snapshot.read_text()
+            lines = original.splitlines(keepends=True)
+            snapshot.write_text("".join(line for line in lines if prefix not in line))
+            assert snapshot.read_text() != original
+            observed = call("Get", group)
+            assert not observed["conflict"] and observed["saved"][prefix + key] == expected
+
+        # Session-wide keyboard accessibility and the pointer-centered magnifier.
+        for name, value in [("numlock-by-default", True), ("repeat-rate", 0),
+                            ("repeat-delay", 800), ("resolve-binds-by-sym", True)]:
+            call("Set", "accessibility-keyboard.compositor-" + name, json.dumps(value))
+        for name, value in [("zoom-factor", 2.25), ("zoom-detached-camera", False),
+                            ("zoom-rigid", True), ("zoom-disable-aa", True)]:
+            call("Set", "magnifier." + name, json.dumps(value))
+        hyprctl("reload")
+        controls = {entry["name"]: entry["current"] for entry in json.loads(hyprctl("-j", "descriptions"))}
+        assert controls["input:numlock_by_default"] is True
+        assert controls["input:repeat_rate"] == 0 and controls["input:repeat_delay"] == 800
+        assert controls["input:resolve_binds_by_sym"] is True
+        assert controls["cursor:zoom_factor"] == 2.25
+        assert controls["cursor:zoom_detached_camera"] is False
+        assert controls["cursor:zoom_rigid"] is True and controls["cursor:zoom_disable_aa"] is True
+        assert not call("Get", "input")["conflict"] and not call("Get", "desktop")["conflict"]
+        assert "InvalidArgument" in call("Set", "accessibility-keyboard.compositor-repeat-rate", "201", ok=False)
+        assert "InvalidArgument" in call("Set", "magnifier.zoom-factor", "0.99", ok=False)
+        call("Set", "magnifier.zoom-factor", "1")
+        assert json.loads(hyprctl("-j", "getoption", "cursor:zoom_factor"))["float"] == 1
 
         # Shortcuts: conflicts need replace, keycodes become key names, restore reloads.
         add = {"keys": "SUPER + code:24", "action": "command", "command": "true", "description": "Smoke", "replace": False}
