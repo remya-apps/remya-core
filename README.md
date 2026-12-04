@@ -1,9 +1,9 @@
 # Remya Core
 
-Shared backend for the Remya applications on Hyprland/Linux: [Settings](https://github.com/remyhuang03/remya-settings), [Bar](https://github.com/remyhuang03/remya-bar), [Launcher](https://github.com/remyhuang03/remya-launcher) and [Screen Capture](https://github.com/remyhuang03/remya-screen-capture). Each application depends only on Remya Core, so any one of them can be installed on its own.
+Shared backend for the Remya applications on Hyprland/Linux: [Bar](https://github.com/remyhuang03/remya-bar), [Launcher](https://github.com/remyhuang03/remya-launcher), [Screen Capture](https://github.com/remyhuang03/remya-screen-capture) and [Settings](https://github.com/remyhuang03/remya-settings). Each application depends only on Remya Core, so any one of them can be installed on its own.
 
 > [!CAUTION]
-> This is a beta release for Hyprland on Arch Linux and NixOS. Interfaces can change between releases.
+> This is a beta release. Interfaces can change between releases.
 
 ## Contents
 
@@ -15,11 +15,11 @@ Shared backend for the Remya applications on Hyprland/Linux: [Settings](https://
 
 ## Settings tiers
 
-| Tier | Owner | Location |
-| --- | --- | --- |
-| System | feature crates in `crates/` | `$XDG_CONFIG_HOME/remya/system/` |
-| Shared | theme, fonts, time and date formats, accent, AI providers | `$XDG_CONFIG_HOME/remya/shared/` |
-| App | each app's registration in `remya/apps/<id>.json` | `$XDG_CONFIG_HOME/remya/<app>/settings.toml` |
+| Tier   | Owner                                                     | Location                                     |
+| ------ | --------------------------------------------------------- | -------------------------------------------- |
+| System | feature crates in `crates/`                               | `$XDG_CONFIG_HOME/remya/system/`             |
+| Shared | theme, fonts, time and date formats, accent, AI providers | `$XDG_CONFIG_HOME/remya/shared/`             |
+| App    | each app's registration in `remya/apps/<id>.json`         | `$XDG_CONFIG_HOME/remya/<app>/settings.toml` |
 
 A system feature becomes managed after an explicit Manage call (including when its page opens in Settings), a successful Set, or a successful Resolve. Installing Bar alone takes over nothing. See [XDG layout](docs/xdg-layout.md), [public API](docs/public-api.md) and [app preferences](docs/app-preferences.md).
 
