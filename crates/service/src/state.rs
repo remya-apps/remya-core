@@ -320,7 +320,7 @@ impl State {
             }
         }
         let zone = saved["timezone"].as_str().ok_or("Invalid saved timezone")?;
-        if !clock::list_timezones()?.iter().any(|z| z.id == zone)
+        if !clock::is_valid_timezone(zone)?
             || !saved["ntp"].is_boolean()
             || saved["time_servers"]
                 .as_array()

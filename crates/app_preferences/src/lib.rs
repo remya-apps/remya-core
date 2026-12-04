@@ -167,12 +167,16 @@ fn data_roots_from(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
 }
 
 type Write = fn(&Path, &[u8]) -> Result<(), String>;
+type Fingerprint = Vec<(PathBuf, u64, Option<std::time::SystemTime>)>;
+
 pub struct Store {
     config: PathBuf,
     data: Vec<PathBuf>,
     reserved: BTreeSet<String>,
     apps: BTreeMap<String, App>,
     entries: Vec<Value>,
+    fingerprint: Fingerprint,
+    scanned: bool,
     write: Write,
 }
 impl Store {
@@ -188,17 +192,18 @@ impl Store {
             reserved,
             apps: BTreeMap::new(),
             entries: Vec::new(),
+            fingerprint: Vec::new(),
+            scanned: false,
             write,
         };
         store.rescan();
         store
     }
 
-    pub fn rescan(&mut self) {
-        self.apps.clear();
-        self.entries.clear();
+    fn collect_registrations(&self) -> (Vec<(String, PathBuf)>, Fingerprint) {
         let mut seen = BTreeSet::new();
-        let mut configs = BTreeSet::new();
+        let mut registrations = Vec::new();
+        let mut fingerprint = Vec::new();
         for root in &self.data {
             let Ok(files) = fs::read_dir(root.join("remya/apps")) else {
                 continue;
@@ -216,26 +221,46 @@ impl Store {
                 if !seen.insert(id.clone()) {
                     continue;
                 }
-                let text = fs::read_to_string(&path).map_err(|e| e.to_string());
-                let raw: Value = text
-                    .as_ref()
-                    .ok()
-                    .and_then(|s| serde_json::from_str(s).ok())
-                    .unwrap_or(Value::Null);
-                let mut entry = json!({"id":id,"app":raw["app"],"title":raw["title"],"icon":raw["icon"],"pages":[]});
-                let loaded = text.and_then(|text| App::load(&text, &id, &self.reserved));
-                match loaded {
-                    Ok(app) if configs.insert(app.registration.config.clone()) => {
-                        let r = &app.registration;
-                        entry = json!({"id":r.id,"app":r.app,"title":r.title,"icon":r.icon,"pages":r.pages});
-                        self.apps.insert(id, app);
-                    }
-                    Ok(_) => entry["error"] = json!("Duplicate application config directory"),
-                    Err(error) => entry["error"] = json!(error),
-                }
-                self.entries.push(entry);
+                let meta = fs::metadata(&path).ok();
+                let len = meta.as_ref().map_or(0, |m| m.len());
+                let modified = meta.and_then(|m| m.modified().ok());
+                fingerprint.push((path.clone(), len, modified));
+                registrations.push((id, path));
             }
         }
+        (registrations, fingerprint)
+    }
+
+    pub fn rescan(&mut self) {
+        let (registrations, fingerprint) = self.collect_registrations();
+        if self.scanned && fingerprint == self.fingerprint {
+            return;
+        }
+        self.apps.clear();
+        self.entries.clear();
+        let mut configs = BTreeSet::new();
+        for (id, path) in registrations {
+            let text = fs::read_to_string(&path).map_err(|e| e.to_string());
+            let raw: Value = text
+                .as_ref()
+                .ok()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or(Value::Null);
+            let mut entry = json!({"id":id,"app":raw["app"],"title":raw["title"],"icon":raw["icon"],"pages":[]});
+            let loaded = text.and_then(|text| App::load(&text, &id, &self.reserved));
+            match loaded {
+                Ok(app) if configs.insert(app.registration.config.clone()) => {
+                    let r = &app.registration;
+                    entry = json!({"id":r.id,"app":r.app,"title":r.title,"icon":r.icon,"pages":r.pages});
+                    self.apps.insert(id, app);
+                }
+                Ok(_) => entry["error"] = json!("Duplicate application config directory"),
+                Err(error) => entry["error"] = json!(error),
+            }
+            self.entries.push(entry);
+        }
+        self.fingerprint = fingerprint;
+        self.scanned = true;
     }
 
     fn app(&mut self, id: &str) -> Result<&App, String> {

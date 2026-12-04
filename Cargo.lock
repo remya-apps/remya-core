@@ -732,31 +732,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gdk-pixbuf"
-version = "0.21.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "debb0d39e3cdd84626edfd54d6e4a6ba2da9a0ef2e796e691c4e9f8646fda00c"
-dependencies = [
- "gdk-pixbuf-sys",
- "gio",
- "glib 0.21.5",
- "libc",
-]
-
-[[package]]
-name = "gdk-pixbuf-sys"
-version = "0.21.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd95ad50b9a3d2551e25dd4f6892aff0b772fe5372d84514e9d0583af60a0ce7"
-dependencies = [
- "gio-sys 0.21.5",
- "glib-sys 0.21.5",
- "gobject-sys 0.21.5",
- "libc",
- "system-deps 7.0.8",
-]
-
-[[package]]
 name = "getrandom"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2221,6 +2196,7 @@ name = "remya_service"
 version = "0.3.0"
 dependencies = [
  "gio",
+ "libc",
  "remya_app_preferences",
  "remya_appearance",
  "remya_applications",
@@ -2295,8 +2271,8 @@ dependencies = [
 name = "remya_system_information"
 version = "0.3.0"
 dependencies = [
- "gdk-pixbuf",
  "gio",
+ "image",
  "serde",
  "serde_json",
  "sysinfo",

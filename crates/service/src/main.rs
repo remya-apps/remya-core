@@ -43,6 +43,22 @@ fn return_error(invocation: gio::DBusMethodInvocation, error: &str) {
         .unwrap_or(("OperationFailed", error));
     invocation.return_dbus_error(&format!("{INTERFACE}.{kind}"), message);
 }
+fn configure_allocator() {
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 128 * 1024);
+    }
+}
+
+fn trim_allocator() {
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 /// Capture change payloads with the operation's state on the worker, so
 /// broadcasting them on the main loop never needs the system-feature lock.
 fn changed_payloads(
@@ -50,8 +66,15 @@ fn changed_payloads(
     method: &str,
     args: &[String],
     before: (serde_json::Value, serde_json::Value),
+    reloaded_config: Option<&serde_json::Value>,
 ) -> Vec<(&'static str, serde_json::Value)> {
     let mut signals = Vec::new();
+    let from_config = |topic: &str, fallback: &dyn Fn() -> serde_json::Value| {
+        reloaded_config
+            .and_then(|config| config.get(topic))
+            .cloned()
+            .unwrap_or_else(fallback)
+    };
     let theme = state.theme_state();
     if theme != before.0 {
         signals.push(("theme", theme));
@@ -61,40 +84,58 @@ fn changed_payloads(
             .first()
             .is_some_and(|id| id == "appearance" || id == remya_appearance::APPLY_TO_SYSTEM)
     {
-        signals.push(("appearance", state.appearance.state()));
+        signals.push((
+            "appearance",
+            from_config("appearance", &|| state.appearance.state()),
+        ));
     }
-    signals.push(("date-time", state.date_state()));
-    signals.push(("display", state.display.state()));
-    signals.push(("hostname", state.hostname_state()));
+    signals.push((
+        "date-time",
+        from_config("date-time", &|| state.date_state()),
+    ));
+    signals.push(("display", from_config("display", &|| state.display.state())));
+    signals.push((
+        "hostname",
+        from_config("hostname", &|| state.hostname_state()),
+    ));
     if method == "Reload"
         || args
             .first()
             .is_some_and(|id| id == "night-light" || remya_display::is_night_light_setting(id))
     {
-        signals.push(("night-light", state.night_light.state()));
+        signals.push((
+            "night-light",
+            from_config("night-light", &|| state.night_light.state()),
+        ));
     }
     if method == "Reload"
         || args
             .first()
             .is_some_and(|id| id == "network" || remya_network::is_network_setting(id))
     {
-        signals.push(("network", state.network.state()));
+        signals.push(("network", from_config("network", &|| state.network.state())));
     }
     if method == "Reload"
         || args
             .first()
             .is_some_and(|id| id.starts_with("defaults.") || id == "default-apps")
     {
-        signals.push(("default-apps", state.default_apps.state()));
+        signals.push((
+            "default-apps",
+            from_config("default-apps", &|| state.default_apps.state()),
+        ));
     }
     if method == "Reload"
         || args
             .first()
             .is_some_and(|id| id == "startup" || remya_startup::IDS.contains(&id.as_str()))
     {
-        signals.push(("startup", state.startup.state()));
+        signals.push(("startup", from_config("startup", &|| state.startup.state())));
     }
-    signals.push(("background", state.background_state()));
+    signals.push((
+        "background",
+        from_config("background", &|| state.background_state()),
+    ));
     let accent = state.accent_state();
     if accent != before.1 {
         signals.push(("accent", accent));
@@ -114,35 +155,41 @@ fn changed_payloads(
             .first()
             .is_some_and(|id| id == "input" || remya_input::is_setting(id))
     {
-        signals.push(("input", state.input.state()));
+        signals.push(("input", from_config("input", &|| state.input.state())));
     }
     if method == "Reload"
         || args.first().is_some_and(|id| {
             id == remya_date_time::language::FEATURE || remya_date_time::language::is_setting(id)
         })
     {
-        signals.push(("language", state.language.state()));
+        signals.push((
+            "language",
+            from_config("language", &|| state.language.state()),
+        ));
     }
     if method == "Reload"
         || args
             .first()
             .is_some_and(|id| id == "desktop" || remya_input::is_desktop_setting(id))
     {
-        signals.push(("desktop", state.desktop.state()));
+        signals.push(("desktop", from_config("desktop", &|| state.desktop.state())));
     }
     if method == "Reload"
         || args
             .first()
             .is_some_and(|id| id == "themes" || remya_appearance::packs::is_setting(id))
     {
-        signals.push(("themes", state.themes.state()));
+        signals.push(("themes", from_config("themes", &|| state.themes.state())));
     }
     if method == "Reload"
         || args
             .first()
             .is_some_and(|id| id == "text-size" || remya_appearance::text_size::is_setting(id))
     {
-        signals.push(("text-size", state.text_size.state()));
+        signals.push((
+            "text-size",
+            from_config("text-size", &|| state.text_size.state()),
+        ));
     }
     if method == "Reload"
         || args.first().is_some_and(|id| {
@@ -151,21 +198,21 @@ fn changed_payloads(
                 || (id != remya_power::KEEP_AWAKE && remya_power::is_setting(id))
         })
     {
-        signals.push(("power", state.power.state()));
+        signals.push(("power", from_config("power", &|| state.power.state())));
     }
     if method == "Reload"
         || args
             .first()
             .is_some_and(|id| id == "sound" || remya_sound::is_setting(id))
     {
-        signals.push(("sound", state.sound.state()));
+        signals.push(("sound", from_config("sound", &|| state.sound.state())));
     }
     if method == "Reload"
         || args.first().is_some_and(|id| {
             id == "cameras" || id.starts_with("cameras:") || remya_camera::is_setting(id)
         })
     {
-        signals.push(("cameras", state.cameras.state()));
+        signals.push(("cameras", from_config("cameras", &|| state.cameras.state())));
     }
     if args.first().is_some_and(|id| remya_updates::is_setting(id)) {
         signals.push(("updates", state.updates.state()));
@@ -185,6 +232,7 @@ fn main() {
     }
 }
 fn run() -> Result<(), String> {
+    configure_allocator();
     if std::env::args().nth(1).as_deref() == Some("--privileged") {
         return privileged::serve();
     }
@@ -277,55 +325,61 @@ fn run() -> Result<(), String> {
             let quit = quit.clone();
             let method = method.to_owned();
             glib::MainContext::default().spawn_local(async move {
-                let worker = state.clone();
-                let work_method = method.clone();
-                let work_args = args.clone();
-                if let Some(result) = gio::spawn_blocking(move || {
-                    let result = requests.execute(&worker, &work_method, &work_args);
-                    if work_method == "Reload"
-                        || (work_method == "Get" && work_args[0] == "configuration")
+                let apps = requests.apps.clone();
+                if method != "Reload" {
+                    let worker = state.clone();
+                    let work_method = method.clone();
+                    let work_args = args.clone();
+                    if let Some(result) = gio::spawn_blocking(move || {
+                        let result = requests.execute(&worker, &work_method, &work_args);
+                        if work_method == "Get"
+                            && work_args.first().is_some_and(|a| a == "configuration")
+                        {
+                            requests.apps.lock().unwrap().rescan();
+                        }
+                        result
+                    })
+                    .await
+                    .expect("independent request worker panicked")
                     {
-                        requests.apps.lock().unwrap().rescan();
-                    }
-                    result
-                })
-                .await
-                .expect("independent request worker panicked")
-                {
-                    match result {
-                        Ok(value) => {
-                            invocation.return_value(Some(&(value.to_string(),).to_variant()));
-                            if ["Set", "Replace"].contains(&method.as_str()) {
-                                if args[0] != remya_applications::UNINSTALL
-                                    && !requests::is_google_account_write(&args[0])
-                                {
-                                    let topic = if args[0]
-                                        .starts_with(remya_display::software_dimming::OUTPUT_PREFIX)
+                        match result {
+                            Ok(value) => {
+                                invocation.return_value(Some(&(value.to_string(),).to_variant()));
+                                if ["Set", "Replace"].contains(&method.as_str()) {
+                                    if args[0] != remya_applications::UNINSTALL
+                                        && !requests::is_google_account_write(&args[0])
                                     {
-                                        remya_display::software_dimming::TOPIC
-                                    } else {
-                                        shared_tables::topic(&args[0]).unwrap_or(&args[0])
-                                    };
-                                    signal(&bus, topic, &value);
-                                }
-                                if ai::SET_IDS.contains(&args[0].as_str())
-                                    && args[0] != ai::PROVIDERS
-                                {
-                                    signal(&bus, ai::PROVIDERS, &value);
-                                }
-                                if args[0] == remya_applications::UNINSTALL {
-                                    signal(&bus, "installed-apps", &serde_json::json!({}));
+                                        let topic = if args[0].starts_with(
+                                            remya_display::software_dimming::OUTPUT_PREFIX,
+                                        ) {
+                                            remya_display::software_dimming::TOPIC
+                                        } else {
+                                            shared_tables::topic(&args[0]).unwrap_or(&args[0])
+                                        };
+                                        signal(&bus, topic, &value);
+                                    }
+                                    if ai::SET_IDS.contains(&args[0].as_str())
+                                        && args[0] != ai::PROVIDERS
+                                    {
+                                        signal(&bus, ai::PROVIDERS, &value);
+                                    }
+                                    if args[0] == remya_applications::UNINSTALL {
+                                        signal(&bus, "installed-apps", &serde_json::json!({}));
+                                    }
                                 }
                             }
+                            Err(error) => return_error(invocation, &error),
                         }
-                        Err(error) => return_error(invocation, &error),
+                        return;
                     }
-                    return;
                 }
                 let worker = state.clone();
                 let work_method = method.clone();
                 let work_args = args.clone();
                 let (result, signals) = gio::spawn_blocking(move || {
+                    if work_method == "Reload" {
+                        apps.lock().unwrap().rescan();
+                    }
                     let mut state = worker.lock().unwrap();
                     let restoring_theme =
                         work_method == "Set" && work_args[0] == shared_tables::BACKUP_RESTORE;
@@ -344,8 +398,19 @@ fn run() -> Result<(), String> {
                     {
                         state.date_error = Some(error.clone());
                     }
+                    let reloaded_config = (work_method == "Reload")
+                        .then(|| result.as_ref().ok().and_then(|v| v.get("configuration")))
+                        .flatten();
                     let mut signals = before
-                        .map(|before| changed_payloads(&state, &work_method, &work_args, before))
+                        .map(|before| {
+                            changed_payloads(
+                                &state,
+                                &work_method,
+                                &work_args,
+                                before,
+                                reloaded_config,
+                            )
+                        })
                         .unwrap_or_default();
                     if restoring_theme && let Ok(theme) = &result {
                         signals.push(("theme", theme.clone()));
@@ -360,6 +425,9 @@ fn run() -> Result<(), String> {
                 })
                 .await
                 .expect("service worker panicked");
+                if method == "Reload" {
+                    trim_allocator();
+                }
                 // A rejected page must not open anything or request authorization.
                 let opened_page = match (result.is_ok(), method.as_str()) {
                     (true, "Open") if args[0] != "repository" => Some(args[0].as_str()),
@@ -473,6 +541,80 @@ fn run() -> Result<(), String> {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
     });
+    let (refresh_tx, refresh_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let refresh_state = state.clone();
+    let refresh_bus = bus.clone();
+    let refresh_apps = apps.clone();
+    let refresh_shared = shared.clone();
+    std::thread::spawn(move || {
+        while refresh_rx.recv().is_ok() {
+            refresh_apps.lock().unwrap().rescan();
+            for file in refresh_shared.iter() {
+                let mut file = file.lock().unwrap();
+                let error = file.error.clone();
+                match file.refresh() {
+                    Ok(true) => signal(&refresh_bus, file.name(), &file.value),
+                    Err(message) if Some(&message) != error.as_ref() => {
+                        signal(
+                            &refresh_bus,
+                            "error",
+                            &serde_json::json!({"message": message}),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            {
+                let mut s = refresh_state.lock().unwrap();
+                let before = s.theme_state();
+                let appearance = s.appearance.state();
+                let errors = s.theme_error.clone();
+                let accent = s.accent_state();
+                let network = s.network.state();
+                let night_light = s.night_light.state();
+                let sound = s.sound.state();
+                let cameras = s.cameras.state();
+                let startup = s.startup.state();
+                s.refresh();
+                if s.startup.state() != startup {
+                    signal(&refresh_bus, "startup", &s.startup.state());
+                }
+                if s.cameras.state() != cameras {
+                    signal(&refresh_bus, "cameras", &s.cameras.state());
+                }
+                if s.sound.state() != sound {
+                    signal(&refresh_bus, "sound", &s.sound.state());
+                }
+                if s.night_light.state() != night_light {
+                    signal(&refresh_bus, "night-light", &s.night_light.state());
+                }
+                if s.network.state() != network {
+                    signal(&refresh_bus, "network", &s.network.state());
+                }
+                if s.accent_state() != accent {
+                    signal(&refresh_bus, "accent", &s.accent_state());
+                }
+                if s.appearance.state() != appearance {
+                    signal(&refresh_bus, "appearance", &s.appearance.state());
+                }
+                if s.theme_state() != before {
+                    signal(&refresh_bus, "theme", &s.theme_state());
+                }
+                if s.theme_error != errors {
+                    signal(
+                        &refresh_bus,
+                        "error",
+                        &serde_json::json!({"message":s.theme_error}),
+                    );
+                }
+                signal(&refresh_bus, "date-time", &s.date_state());
+                signal(&refresh_bus, "hostname", &s.hostname_state());
+                signal(&refresh_bus, "display", &s.display.state());
+                signal(&refresh_bus, "background", &s.background_state());
+            }
+            trim_allocator();
+        }
+    });
     glib::timeout_add_seconds_local(1, move || {
         ticks += 1;
         if let Ok(mut dimming) = software_dimming.try_lock() {
@@ -526,67 +668,8 @@ fn run() -> Result<(), String> {
                 }
             });
         }
-        let state = polling.clone();
-        let bus = poll_bus.clone();
         if ticks.is_multiple_of(30) {
-            let apps = apps.clone();
-            let shared = shared.clone();
-            std::thread::spawn(move || {
-                apps.lock().unwrap().rescan();
-                for file in shared.iter() {
-                    let mut file = file.lock().unwrap();
-                    let error = file.error.clone();
-                    match file.refresh() {
-                        Ok(true) => signal(&bus, file.name(), &file.value),
-                        Err(message) if Some(&message) != error.as_ref() => {
-                            signal(&bus, "error", &serde_json::json!({"message": message}));
-                        }
-                        _ => {}
-                    }
-                }
-                let mut s = state.lock().unwrap();
-                let before = s.theme_state();
-                let appearance = s.appearance.state();
-                let errors = s.theme_error.clone();
-                let accent = s.accent_state();
-                let network = s.network.state();
-                let night_light = s.night_light.state();
-                let sound = s.sound.state();
-                let cameras = s.cameras.state();
-                let startup = s.startup.state();
-                s.refresh();
-                if s.startup.state() != startup {
-                    signal(&bus, "startup", &s.startup.state());
-                }
-                if s.cameras.state() != cameras {
-                    signal(&bus, "cameras", &s.cameras.state());
-                }
-                if s.sound.state() != sound {
-                    signal(&bus, "sound", &s.sound.state());
-                }
-                if s.night_light.state() != night_light {
-                    signal(&bus, "night-light", &s.night_light.state());
-                }
-                if s.network.state() != network {
-                    signal(&bus, "network", &s.network.state());
-                }
-                if s.accent_state() != accent {
-                    signal(&bus, "accent", &s.accent_state());
-                }
-                if s.appearance.state() != appearance {
-                    signal(&bus, "appearance", &s.appearance.state());
-                }
-                if s.theme_state() != before {
-                    signal(&bus, "theme", &s.theme_state());
-                }
-                if s.theme_error != errors {
-                    signal(&bus, "error", &serde_json::json!({"message":s.theme_error}));
-                }
-                signal(&bus, "date-time", &s.date_state());
-                signal(&bus, "hostname", &s.hostname_state());
-                signal(&bus, "display", &s.display.state());
-                signal(&bus, "background", &s.background_state());
-            });
+            let _ = refresh_tx.try_send(());
         }
         glib::ControlFlow::Continue
     });

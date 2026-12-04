@@ -560,25 +560,25 @@ impl Power {
             return;
         }
         self.ticks = self.ticks.wrapping_add(1);
-        let b = if self.history.as_ref().is_some_and(|h| h.due()) {
-            battery().unwrap_or_else(|e| json!({"error":e}))
-        } else {
-            Value::Null
-        };
-        let screen = match Hyprctl.monitors() {
-            Ok(ms) if !ms.is_empty() => {
-                if ms.iter().any(|m| !m.disabled && m.dpms_status) {
-                    "screen-on"
-                } else {
-                    "screen-off"
+        if let Some(h) = &mut self.history {
+            let b = if h.due() {
+                battery().unwrap_or_else(|e| json!({"error":e}))
+            } else {
+                Value::Null
+            };
+            let screen = match Hyprctl.monitors() {
+                Ok(ms) if !ms.is_empty() => {
+                    if ms.iter().any(|m| !m.disabled && m.dpms_status) {
+                        "screen-on"
+                    } else {
+                        "screen-off"
+                    }
                 }
+                _ => "unknown",
+            };
+            if let Err(e) = h.observe(screen, b) {
+                self.history_error = Some(e);
             }
-            _ => "unknown",
-        };
-        if let Some(h) = &mut self.history
-            && let Err(e) = h.observe(screen, b)
-        {
-            self.history_error = Some(e)
         }
         if self.ticks.is_multiple_of(10)
             && let Err(e) = self.automatic().and_then(|_| self.persist_runtime())

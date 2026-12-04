@@ -44,6 +44,13 @@ pub fn list_timezones() -> Result<Vec<TimezoneOption>, String> {
         .collect()
 }
 
+pub fn is_valid_timezone(timezone: &str) -> Result<bool, String> {
+    Ok(crate::timedate::Timedate::connect()?
+        .timezones()?
+        .iter()
+        .any(|zone| zone == timezone))
+}
+
 pub fn set_timezone(timezone: String) -> Result<DateTimeState, String> {
     crate::timedate::Timedate::connect()?.set_timezone(&timezone)
 }
