@@ -310,3 +310,17 @@ fn open_app_uses_desktop_action_and_validated_argv_without_spawning() {
             .starts_with("InvalidArgument:")
     );
 }
+
+#[test]
+fn rescan_skips_recompilation_until_registrations_change() {
+    let (_temp, mut store) = fixture();
+    let app_ptr = store.apps.get("remya-bar").unwrap() as *const App;
+    store.rescan();
+    assert_eq!(store.apps.get("remya-bar").unwrap() as *const App, app_ptr);
+
+    let mut updated = registration();
+    updated["title"] = json!("Updated Bar");
+    register(&store.data[0], "remya-bar", &updated);
+    store.rescan();
+    assert_eq!(store.entries[0]["title"], "Updated Bar");
+}

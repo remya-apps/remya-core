@@ -51,6 +51,17 @@ struct Connection {
     context: Context,
     mainloop: Mainloop,
 }
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if matches!(
+            self.context.get_state(),
+            State::Connecting | State::Authorizing | State::SettingName | State::Ready
+        ) {
+            self.context.disconnect();
+            let _ = self.mainloop.iterate(false);
+        }
+    }
+}
 impl Connection {
     fn new() -> Result<Self, String> {
         let mainloop = Mainloop::new().ok_or("Cannot create audio mainloop")?;

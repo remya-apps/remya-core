@@ -97,6 +97,11 @@ impl Hypr for RealHypr {
         let bytes = run_bytes("hyprctl", &all, &[], Duration::from_secs(5))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
+
+    fn json(&self, what: &str) -> Result<Value, String> {
+        let reply = Hyprctl::request_socket(&format!("j/{what}"), &["-j", what])?;
+        serde_json::from_str(&reply).map_err(|e| format!("hyprctl {what}: {e}"))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -149,6 +154,7 @@ pub struct Input<H> {
     saved_path: PathBuf,
     saved: Option<Saved>,
     observed: Observed,
+    cached_labels: Option<(Layout, BTreeMap<String, String>)>,
     write_blocked: Option<String>,
     error: Option<String>,
     recording: bool,
@@ -159,6 +165,18 @@ fn same(a: &Value, b: &Value) -> bool {
         (Some(x), Some(y)) => (x - y).abs() < 5e-4,
         _ => a == b,
     }
+}
+
+fn key_labels(keys: &Keys) -> BTreeMap<String, String> {
+    (9..=135)
+        .filter(|code| keys.sym(*code).is_some())
+        .map(|code| {
+            (
+                code.to_string(),
+                keys::label(&format!("code:{code}"), Some(keys)),
+            )
+        })
+        .collect()
 }
 
 fn layout(devices: &Value, match_active_layout: bool) -> Layout {
@@ -218,6 +236,7 @@ impl<H: Hypr> Input<H> {
             saved_path,
             saved: None,
             observed: Observed::default(),
+            cached_labels: None,
             write_blocked: None,
             error: None,
             recording: false,
@@ -280,6 +299,14 @@ impl<H: Hypr> Input<H> {
                 &self.observed.devices,
                 self.observed.options[SHORTCUTS_BY_SYMBOL] == true,
             );
+            if self
+                .cached_labels
+                .as_ref()
+                .is_none_or(|(cached, _)| *cached != self.observed.layout)
+            {
+                let labels = self.keys().map(|k| key_labels(&k)).unwrap_or_default();
+                self.cached_labels = Some((self.observed.layout.clone(), labels));
+            }
             self.observed.touch_displays.clear();
             self.observed.touch_error = None;
             if !self.observed.touchscreens().is_empty() {
@@ -420,7 +447,7 @@ impl<H: Hypr> Input<H> {
     }
 
     pub fn state(&self) -> Value {
-        let keys = self.keys();
+        let keys = self.group.shortcuts.then(|| self.keys()).flatten();
         let keys = keys.as_ref();
         let saved = self.saved.as_ref();
         let mice = self.observed.devices["mice"]
@@ -433,19 +460,15 @@ impl<H: Hypr> Input<H> {
                 .filter(|n| n.contains("touchpad") == touchpad)
                 .collect::<Vec<_>>()
         };
-        let labels: BTreeMap<String, String> = keys
-            .map(|k| {
-                (9..=135)
-                    .filter(|code| k.sym(*code).is_some())
-                    .map(|code| {
-                        (
-                            code.to_string(),
-                            keys::label(&format!("code:{code}"), Some(k)),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let labels = if self.group.shortcuts {
+            self.cached_labels
+                .as_ref()
+                .filter(|(cached, _)| *cached == self.observed.layout)
+                .map(|(_, labels)| labels.clone())
+                .unwrap_or_else(|| keys.map(key_labels).unwrap_or_default())
+        } else {
+            BTreeMap::new()
+        };
         json!({
             "options": saved.map(|s| &s.options).unwrap_or(&self.observed.options),
             "system": self.observed.options,
@@ -462,7 +485,11 @@ impl<H: Hypr> Input<H> {
                 entry["description"] = json!(c.description);
                 entry
             }).collect::<Vec<_>>()),
-            "shortcuts": self.shortcuts(keys),
+            "shortcuts": if self.group.shortcuts {
+                self.shortcuts(keys)
+            } else {
+                Vec::new()
+            },
             "key_labels": labels,
             "layout": self.observed.layout.layout,
             "mice": names(false),
