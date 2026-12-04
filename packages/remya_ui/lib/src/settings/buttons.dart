@@ -40,7 +40,7 @@ class SettingsButton extends StatelessWidget {
     return FilledButton(
       onPressed: onPressed,
       style: settingsSolidStyle(
-        colors,
+        Theme.of(context),
         background: background,
         disabledBackground: colors.onSurface.withValues(alpha: .12),
         foreground: foreground,

@@ -95,7 +95,7 @@ class _SegmentButton extends StatelessWidget {
       child: FilledButton(
         onPressed: onPressed,
         style: settingsSolidStyle(
-          colors,
+          Theme.of(context),
           background: selected
               ? colors.primary
               : colors.surfaceContainerHighest,
@@ -280,7 +280,7 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
                   }
                 },
           style: settingsSolidStyle(
-            colors,
+            Theme.of(context),
             background: colors.surfaceContainerHighest,
             disabledBackground: colors.onSurface.withValues(alpha: .12),
             foreground: colors.onSurface,
