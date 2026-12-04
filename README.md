@@ -48,7 +48,7 @@ To install Core on its own, add the release as a flake input. Include
 `inputs.remya-core.nixosModules.default` in your NixOS module list and rebuild.
 
 ```nix
-inputs.remya-core.url = "tarball+https://github.com/remyhuang03/remya-core/releases/download/v0.3.0/remya-core-0.3.0-nix-x86_64.tar.gz";
+inputs.remya-core.url = "tarball+https://github.com/remyhuang03/remya-core/releases/download/v0.4.0/remya-core-0.4.0-nix-x86_64.tar.gz";
 ```
 
 The module installs the CLI, user service and D-Bus activation. Each Remya
