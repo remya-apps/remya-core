@@ -18,7 +18,7 @@ Shared backend for the Remya applications on Hyprland/Linux: [Settings](https://
 | Tier | Owner | Location |
 | --- | --- | --- |
 | System | feature crates in `crates/` | `$XDG_CONFIG_HOME/remya/system/` |
-| Shared | theme, accent, AI providers | `$XDG_CONFIG_HOME/remya/shared/` |
+| Shared | theme, fonts, time and date formats, accent, AI providers | `$XDG_CONFIG_HOME/remya/shared/` |
 | App | each app's registration in `remya/apps/<id>.json` | `$XDG_CONFIG_HOME/remya/<app>/settings.toml` |
 
 A system feature becomes managed after an explicit Manage call (including when its page opens in Settings), a successful Set, or a successful Resolve. Installing Bar alone takes over nothing. See [XDG layout](docs/xdg-layout.md), [public API](docs/public-api.md) and [app preferences](docs/app-preferences.md).
@@ -38,7 +38,8 @@ x86_64 package. For example:
 paru -S remya-core-bin
 ```
 
-The AUR packages include the privileged system updater and its polkit rule.
+The AUR packages include the Settings authorization helper, the system updater
+and the updater's polkit rule.
 See [System updates](docs/updates.md#system-setup) for details.
 
 ### NixOS (x86_64)
@@ -56,17 +57,22 @@ system updates.
 
 ### Arch Linux (manual release archive)
 
-Download the archive and `SHA256SUMS` from [GitHub Releases](https://github.com/remyhuang03/remya-core/releases):
+Download one Linux x86_64 archive and its `SHA256SUMS` into an empty directory.
+Use an archive whose installer supports `--privileged-helper` for Settings
+authorization. [GitHub Releases](https://github.com/remyhuang03/remya-core/releases)
 
 ```bash
 sha256sum -c SHA256SUMS
-tar --zstd -xf remya_core-0.3.0-linux-x86_64.tar.zst
-cd remya_core-0.3.0-linux-x86_64
+tar --zstd -xf ./remya_core-*-linux-x86_64.tar.zst
+cd ./remya_core-*-linux-x86_64
+sudo python tool/install.py --privileged-helper
 python tool/install.py
 ```
 
-The installer adds the `remya` command, D-Bus activation and a user service that
-starts with the graphical session. Enable the optional system updater separately
+The administrator command installs the helper Settings uses for authorized
+system changes. Run it again when upgrading Core. The user installer adds the
+`remya` command, D-Bus activation and a user service that starts with the
+graphical session. Enable the optional system updater separately
 when installing outside the system package manager. See
 [build, installation and migration instructions](docs/xdg-layout.md).
 

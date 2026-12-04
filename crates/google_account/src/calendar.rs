@@ -1,5 +1,5 @@
 //! Read-only snapshots of the connected Google account's calendars.
-use super::{Account, Grant, flow, tasks};
+use super::{Account, flow, tasks};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, TimeDelta, Utc};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt, fs,
-    io::{Read, Write},
+    io::{self, Read, Write},
     os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
     thread,
@@ -31,6 +31,8 @@ const EVENT_FIELDS: &str = concat!(
     "conferenceData(entryPoints(entryPointType,uri)),attendees(self,responseStatus))",
 );
 pub(super) const BUSY: &str = "CalendarRetry:Another Google Calendar request is in progress.";
+pub(super) const CACHE_CLEANUP_FAILED: &str =
+    "Could not remove the saved Google Calendar snapshot. Try disconnecting again.";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Failure {
@@ -310,14 +312,31 @@ impl Snapshot {
     }
 }
 
-fn cache_path(root: &Path, grant: &Grant) -> PathBuf {
+fn cache_path(root: &Path, client_id: &str, subject: &str) -> PathBuf {
     let digest = Sha256::new()
-        .chain_update(grant.client_id.as_bytes())
+        .chain_update(client_id.as_bytes())
         .chain_update(b"\0")
-        .chain_update(grant.subject.as_bytes())
+        .chain_update(subject.as_bytes())
         .finalize();
     root.join("google-calendar")
         .join(format!("{}.json", URL_SAFE_NO_PAD.encode(digest)))
+}
+
+pub(super) fn remove_cache(root: &Path, client_id: &str, subject: &str) -> Result<(), String> {
+    let path = cache_path(root, client_id, subject);
+    let result = fs::symlink_metadata(path.parent().expect("calendar cache directory")).and_then(
+        |metadata| {
+            if !metadata.is_dir() {
+                return Err(io::ErrorKind::NotADirectory.into());
+            }
+            fs::remove_file(path)
+        },
+    );
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(CACHE_CLEANUP_FAILED.into()),
+    }
 }
 
 #[derive(Default)]
@@ -331,10 +350,9 @@ impl State {
         self.token = None;
     }
 
-    pub(super) fn clear(&mut self, root: &Path, grant: &Grant) {
+    pub(super) fn clear(&mut self) {
         self.invalidate_token();
         self.cached = None;
-        let _ = fs::remove_file(cache_path(root, grant));
     }
 }
 
@@ -347,7 +365,7 @@ impl Account {
             .ok_or("Unavailable:Google OAuth client credentials are missing.")?;
         let grant = self
             .keyring
-            .load()
+            .load_active()
             .map_err(|error| format!("Unavailable:{error}"))?
             .filter(|grant| {
                 grant.client_id == client.client_id
@@ -356,7 +374,7 @@ impl Account {
             })
             .ok_or_else(|| Failure::Auth.to_string())?;
 
-        let path = cache_path(&self.cache, &grant);
+        let path = cache_path(&self.cache, &grant.client_id, &grant.subject);
         let State { token, cached } = &mut *state;
         if cached.as_ref().is_none_or(|(current, _)| *current != path) {
             *cached = Some((path.clone(), Snapshot::load(&path).unwrap_or_default()));

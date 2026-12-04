@@ -3,6 +3,7 @@ pub mod cleanup;
 pub mod disks;
 pub mod packages;
 pub mod scan;
+pub mod search_index;
 use cleanup::{Prefs, Trash};
 use disks::Disks;
 use packages::Process;
@@ -513,7 +514,7 @@ impl Storage {
     }
     pub fn start_privileged(
         &self,
-        work: impl FnOnce() -> Result<Value, String> + Send + 'static,
+        work: impl FnOnce() -> Result<(), String> + Send + 'static,
     ) -> Result<Value, String> {
         self.launch(move |s| {
             work()?;

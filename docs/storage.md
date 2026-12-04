@@ -30,6 +30,8 @@ The confirmation lists permanent removal separately from moves to Trash. Cleanup
 
 Package cache and orphan removal use the existing authorized private helper, never the system updater. The root side validates keep count 1..3, at most 500 packages, package-name characters, current orphan membership and exact version. It refuses a locked pacman database. Its only write commands are `/usr/bin/paccache -r -k <keep>`, optionally `/usr/bin/paccache -r -u -k 0`, and `/usr/bin/pacman -R --noconfirm -- <names>`. The service refuses cleanup during system updates. Without an authorized session, users must first open Settings and authorize system changes. Frames are bounded to 64 KiB in both directions.
 
+The root helper verifies that removed packages are absent from the orphan list and returns a compact completion reply. The ordinary-user service then refreshes cache and orphan inventories for the public Cleanup state.
+
 ## Automatic cleanup
 
 `cleanup.toml`, under the [system configuration root](xdg-layout.md), holds Core-owned cleanup policy with no external system counterpart to reconcile. Strict version-1 parsing rejects unknown fields and invalid values; invalid files remain untouched and policy controls become read-only. Writes are atomic. Defaults are off, low-space frequency, Trash 30 days, cache 30 days and Downloads Never.

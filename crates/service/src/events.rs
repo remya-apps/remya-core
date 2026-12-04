@@ -39,7 +39,7 @@ pub fn watch_sound(state: Arc<Mutex<State>>, bus: gio::DBusConnection) {
         state.sound.state()
     });
     thread::spawn(move || {
-        remya_sound::pulse::watch_default_output(move || {
+        remya_sound::pulse::watch_devices(move || {
             let _ = sender.try_send(());
         });
     });

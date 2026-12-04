@@ -1,9 +1,10 @@
 mod ai;
 mod events;
+mod passkey_request;
 mod paths;
 mod privileged;
 mod requests;
-mod shared_theme;
+mod shared_tables;
 mod state;
 use gio::glib::{self, variant::ToVariant};
 use std::sync::{Arc, Mutex};
@@ -210,6 +211,7 @@ fn run() -> Result<(), String> {
     let (avatar_changed, avatar_changes) = std::sync::mpsc::sync_channel(1);
     let requests = initial.requests.clone();
     let apps = requests.apps.clone();
+    let shared = requests.shared.clone();
     let appimages = initial.appimages.clone();
     let storage = initial.storage.clone();
     let bluetooth = initial.bluetooth.clone();
@@ -263,6 +265,10 @@ fn run() -> Result<(), String> {
     let _registration = bus
         .register_object(PATH, &info)
         .method_call(move |bus, _, _, _, method, args, invocation| {
+            if method == passkey_request::METHOD {
+                passkey_request::dispatch(&args, invocation);
+                return;
+            }
             let args = (0..args.n_children())
                 .map(|i| args.child_value(i).get::<String>().unwrap())
                 .collect::<Vec<_>>();
@@ -298,7 +304,7 @@ fn run() -> Result<(), String> {
                                     {
                                         remya_display::software_dimming::TOPIC
                                     } else {
-                                        &args[0]
+                                        shared_tables::topic(&args[0]).unwrap_or(&args[0])
                                     };
                                     signal(&bus, topic, &value);
                                 }
@@ -321,10 +327,17 @@ fn run() -> Result<(), String> {
                 let work_args = args.clone();
                 let (result, signals) = gio::spawn_blocking(move || {
                     let mut state = worker.lock().unwrap();
-                    let notify =
-                        ["Set", "Resolve", "Manage", "Reload"].contains(&work_method.as_str());
+                    let restoring_theme =
+                        work_method == "Set" && work_args[0] == shared_tables::BACKUP_RESTORE;
+                    let notify = !restoring_theme
+                        && ["Set", "Resolve", "Manage", "Reload"].contains(&work_method.as_str());
                     let before = notify.then(|| (state.theme_state(), state.accent_state()));
-                    let result = state.execute(&work_method, &work_args);
+                    let result = state.execute(&work_method, &work_args).and_then(|value| {
+                        if work_method == "Quit" {
+                            state.requests.stop_kiosk()?;
+                        }
+                        Ok(value)
+                    });
                     if let Err(error) = &result
                         && work_method == "Set"
                         && work_args[0].starts_with("date-time.")
@@ -334,9 +347,12 @@ fn run() -> Result<(), String> {
                     let mut signals = before
                         .map(|before| changed_payloads(&state, &work_method, &work_args, before))
                         .unwrap_or_default();
+                    if restoring_theme && let Ok(theme) = &result {
+                        signals.push(("theme", theme.clone()));
+                    }
                     if let Err(error) = &result
                         && work_method == "Set"
-                        && shared_theme::field(&work_args[0]).is_some()
+                        && shared_tables::THEME.field(&work_args[0]).is_some()
                     {
                         signals.push(("error", serde_json::json!({"message":error})));
                     }
@@ -374,6 +390,11 @@ fn run() -> Result<(), String> {
                         }
                         if method == "Set" && remya_printers::IDS.contains(&args[0].as_str()) {
                             signal(&bus, "printers", &value);
+                        }
+                        if method == "Set"
+                            && remya_storage::search_index::IDS.contains(&args[0].as_str())
+                        {
+                            signal(&bus, remya_storage::search_index::ID, &value);
                         }
                     }
                     Err(error) => return_error(invocation, &error),
@@ -485,6 +506,7 @@ fn run() -> Result<(), String> {
         if let Ok(mut state) = polling.try_lock() {
             state.reap_gui();
             if state.reap_authorization() {
+                signal(&poll_bus, "date-time", &state.date_state());
                 signal(&poll_bus, "hostname", &state.hostname_state());
             }
             expired = state.display.pending_expired();
@@ -508,8 +530,20 @@ fn run() -> Result<(), String> {
         let bus = poll_bus.clone();
         if ticks.is_multiple_of(30) {
             let apps = apps.clone();
+            let shared = shared.clone();
             std::thread::spawn(move || {
                 apps.lock().unwrap().rescan();
+                for file in shared.iter() {
+                    let mut file = file.lock().unwrap();
+                    let error = file.error.clone();
+                    match file.refresh() {
+                        Ok(true) => signal(&bus, file.name(), &file.value),
+                        Err(message) if Some(&message) != error.as_ref() => {
+                            signal(&bus, "error", &serde_json::json!({"message": message}));
+                        }
+                        _ => {}
+                    }
+                }
                 let mut s = state.lock().unwrap();
                 let before = s.theme_state();
                 let appearance = s.appearance.state();

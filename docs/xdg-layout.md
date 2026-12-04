@@ -15,11 +15,17 @@ Only absolute XDG roots are used. Missing or relative values fall back to absolu
 System filenames remain `display.toml`, `night-light.toml`, `input.toml`,
 `desktop.toml`, `appearance.toml` (desktop light/dark snapshot), `themes.toml`, `text-size.toml`, `language.toml`, `hostname.toml`,
 `default-apps.toml`, `startup.toml`, `network.toml`, `background.toml`, `power.json`,
-`power.runtime.json`, `cameras.toml`, `date-time.toml`, `cleanup.toml`,
+`power.runtime.json`, `cameras.toml`, `date-time.toml`, `cleanup.toml`, `kiosk.json`,
 `appimages.toml`, `updates.json`, and the user-selected `avatar.png`.
 Shared files are `theme.toml` (version and `[theme]`, see
-`config/shared/theme.example.toml`), `accent.toml` (wallpaper accent), and `ai.toml`
+`config/shared/theme.example.toml`), `formats.toml` (version and `[formats]`, time and
+date formats for Remya apps, created on first write), `typography.toml` (version and
+`[typography]`, font lists for Remya apps, created on first write), `accent.toml` (wallpaper accent), and `ai.toml`
 (custom AI endpoints, no application-specific preference table).
+
+The [portable theme backup](public-api.md#theme-backup) is a user-selected
+JSON export of the effective Material theme. Restore writes the configured
+shared `theme.toml` atomically.
 
 `google-oauth-client.json` is the optional Google Desktop OAuth client
 configuration in the shared root. Install it from the Google Cloud console
@@ -44,6 +50,8 @@ Hyprland paths remain under `$XDG_CONFIG_HOME/hypr`, including
 Debug roots do not redirect host integration files. Custom AI
 keys still use Secret Service with the unchanged `top.remya.settings` application attribute value;
 CodexBar retains its own configuration and credential storage.
+Search and indexing uses LocalSearch's per-user GSettings configuration and
+keeps no Remya snapshot. Use an isolated GSettings backend for write tests.
 
 ## Application registrations
 
@@ -112,9 +120,19 @@ for `@REMYAD@` and `SystemdService=top.remya.core.service`. The user unit at
 reloads systemd, enables and restarts it. It installs no Settings GUI files and
 never modifies the old `remya_settings` install.
 
+For Settings operations that require administrator authorization, the system
+package supplies a root-owned `/usr/lib/remya-core/remyad`. For a source
+installation, run `sudo python tool/install.py --privileged-helper` after
+building the release daemon and when updating it. This installs
+`/usr/local/libexec/remya-core-privileged`. Settings uses the existing polkit
+prompt when it opens. Read-only clients need only the per-user installation.
+
 The optional root updater is installed separately with
 `sudo python tool/install_system_updater.py`, using `target/release/remya-core-update`
 as its source. Normal Core installation does not request root privileges.
+
+The optional [Kiosk sign-in session](kiosk.md#login-session-deployment) has a
+separate administrator installer for the launcher and display-manager entry.
 
 ## Moving existing configuration
 

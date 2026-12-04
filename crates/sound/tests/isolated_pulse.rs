@@ -53,7 +53,7 @@ fn wait_socket(path: &Path) {
 }
 
 #[test]
-#[ignore = "requires pipewire, pipewire-pulse, WirePlumber, pactl and pacat; starts a private audio server"]
+#[ignore = "requires pipewire, pipewire-pulse, WirePlumber, pw-cli, pactl and pacat; starts a private audio server"]
 fn native_controls_and_stream_routes_use_private_audio_server() {
     let temp = tempfile::Builder::new()
         .prefix("remya-audio-test-")
@@ -86,6 +86,20 @@ fn native_controls_and_stream_routes_use_private_audio_server() {
                 .success()
         );
     }
+    let input = "remya_test_mic";
+    assert!(
+        command(runtime, "pw-cli")
+            .args([
+                "create-node",
+                "adapter",
+                &format!(
+                    "{{ factory.name=support.null-audio-sink node.name={input} media.class=Audio/Source/Virtual object.linger=true audio.position=[ MONO ] }}"
+                ),
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
     // Test process environment is private; native libpulse never reaches the desktop socket.
     unsafe {
         std::env::set_var(
@@ -94,7 +108,15 @@ fn native_controls_and_stream_routes_use_private_audio_server() {
         );
     }
     let mut backend = RealPulse;
-    let actual = backend.read().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let actual = loop {
+        let state = backend.read().unwrap();
+        if state.devices.iter().any(|device| device.name == input) {
+            break state;
+        }
+        assert!(Instant::now() < deadline, "Test input did not appear");
+        thread::sleep(Duration::from_millis(20));
+    };
     assert!(
         actual
             .devices
@@ -113,7 +135,6 @@ fn native_controls_and_stream_routes_use_private_audio_server() {
     let mut sound = Sound::new(RealPulse);
     sound.refresh().unwrap();
     let output = "remya_test_b";
-    let input = "remya_test_b.monitor";
     sound
         .set("sound.output-device", &json!({"name":output}).to_string())
         .unwrap();

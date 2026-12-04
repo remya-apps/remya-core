@@ -95,6 +95,39 @@ Settings-owned file, which loads last and would otherwise bring the old value ba
 on the next reload. `Resolve input
 settings` writes the saved values and verifies them.
 
+## Accessibility
+
+Interaction controls the session defaults for Num Lock, key repeat and
+layout-sensitive shortcuts. Hyprland uses a repeat rate of zero to turn off
+key repeat. The delay remains useful for shortcuts that trigger after a key is
+held. Symbol shortcuts can follow the current keyboard layout or keep using the
+first configured one. Existing per-keyboard options can override these defaults.
+
+Vision uses Hyprland's `cursor:zoom_factor`, `zoom_detached_camera`, `zoom_rigid`
+and `zoom_disable_aa` options. A factor of 1 turns zoom off. Magnification
+applies to the display under the pointer. A detached view pans when the pointer
+reaches its edges, or stays fixed with rigid zoom enabled. With a following view,
+rigid zoom keeps the pointer centered where the display allows. Text scaling
+remains a separate setting and related pages own pointer size, display scale,
+animation effects, theme contrast and opacity.
+
+The Vision page can open installed Orca preferences through the external settings
+launcher. The preferences action starts Orca when it is not already running.
+Orca owns its speech, braille and reading preferences. Reading requires
+applications that expose accessibility information through AT-SPI.
+
+Hyprland does not expose a session-wide sticky-key, slow-key, bounce-key or
+mouse-key facility through these settings. System-wide hearing/captioning,
+dictation, color filters and lock-screen assistive controls have no implemented
+integration here. Sound pages remain the place to select devices, control input
+and output levels, and manage application audio.
+
+The nested Hyprland 0.57.2 input smoke test verifies D-Bus writes, range validation,
+live readback after reload and adoption into snapshots from before these options
+were added. A separate nested session with a private AT-SPI registry opened the
+Orca 51.2 preferences window through the D-Bus action. Physical keyboard behavior,
+spoken output and braille remain unverified.
+
 ## Touchscreen display
 
 Choose which connected display receives touches when the default targets the
@@ -128,7 +161,8 @@ Physical touch routing has not been verified.
 
 Settings uses libxkbcommon, the library Hyprland uses to resolve bind keys, to:
 
-- build the main keyboard's layout from `hyprctl devices`
+- build the main keyboard's shortcut layout from `hyprctl devices`, using the
+  reported active layout when the session default matches shortcuts by symbol
 - compare spellings of the same key, such as `Q`, `q` and `code:24`
 - label keys and find a key's position on the keyboard map
 
@@ -162,7 +196,8 @@ Recording ends in any of these ways:
 - the service detects that the GUI process exited
 
 The Flutter recorder maps the physical key to an XKB keycode through
-`kLinuxToPhysicalKey`. The service then names the keycode in the active layout.
+`kLinuxToPhysicalKey`. The service names it in the shortcut layout. Existing
+per-keyboard overrides still control Hyprland's own shortcut handling.
 
 ## Window rules and environment variables
 

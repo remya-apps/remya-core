@@ -8,9 +8,8 @@ mod ntp_config;
 mod ntp_config_write;
 mod persistent;
 
-mod calendar;
 pub mod language;
-pub use calendar::format_calendar_date;
+pub use ntp_config::validate_servers as validate_time_servers;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct DateTimeState {

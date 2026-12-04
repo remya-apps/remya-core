@@ -32,6 +32,7 @@ class _FakeSettingsClient extends SettingsClient {
       'contrast': 'standard',
     },
   };
+  Map<String, dynamic> typographyResponse = const TypographyConfig().toMap();
   Map<String, dynamic> accentResponse = {'color': '#8054C9'};
 
   @override
@@ -66,6 +67,7 @@ class _FakeSettingsClient extends SettingsClient {
       }
       return accentResponse;
     }
+    if (key == 'typography') return typographyResponse;
     throw ArgumentError('Unexpected key: $key');
   }
 
@@ -122,6 +124,35 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         expect(client.cancelCount, 1);
         expect(client.closeCount, 0);
+      },
+    );
+
+    test(
+      'unreadable fonts keep the last ones without blocking colors',
+      () async {
+        final client = _FakeSettingsClient();
+        addTearDown(client.disposeFake);
+        client.typographyResponse = const TypographyConfig(display: ['A'])
+            .toMap();
+        final controller = SettingsThemeController.service(client: client);
+        addTearDown(controller.dispose);
+        await controller.start();
+        expect(controller.theme.typography.display, ['A']);
+        expect(controller.error, isNull);
+
+        client.typographyResponse = {'version': 9};
+        client.themeResponse = _themeMap(mode: 'dark');
+        await controller.reload();
+        expect(controller.theme.mode, ThemeMode.dark);
+        expect(controller.theme.typography.display, ['A']);
+        expect(controller.error, isNotNull);
+
+        client.typographyResponse = const TypographyConfig(display: ['B'])
+            .toMap();
+        client.emit('typography', client.typographyResponse);
+        await pumpEventQueue();
+        expect(controller.theme.typography.display, ['B']);
+        expect(controller.error, isNull);
       },
     );
 

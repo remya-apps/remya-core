@@ -18,7 +18,9 @@ import gi
 gi.require_version('Gio', '2.0')
 from gi.repository import Gio, GLib
 
-ROOT = Path(__file__).resolve().parents[1]
+import _smoke
+
+ROOT = _smoke.ROOT
 NM = 'org.freedesktop.NetworkManager'
 BASE = '/org/freedesktop/NetworkManager'
 DEVICE = f'{NM}.Device'
@@ -26,8 +28,8 @@ WIRELESS = f'{DEVICE}.Wireless'
 ACTIVE = f'{NM}.Connection.Active'
 AP = f'{NM}.AccessPoint'
 CONNECTION = f'{NM}.Settings.Connection'
-BUS = 'top.remya.Core1'
-INTERFACE = 'top.remya.Core1'
+BUS = _smoke.BUS
+INTERFACE = _smoke.INTERFACE
 XML = f'''<node>
 <interface name="org.freedesktop.DBus.ObjectManager">
   <method name="GetManagedObjects"><arg type="a{{oa{{sa{{sv}}}}}}" direction="out"/></method></interface>
@@ -123,7 +125,7 @@ class Stub:
         if spec.get('key'):
             self.profiles[path]['802-11-wireless-security'] = {'key-mgmt': v('s', spec['key'])}
         self.flags[path] = 1 if unsaved else 0
-        if hasattr(self, 'bus') and path not in getattr(self, 'registered', set()):
+        if hasattr(self, 'bus'):
             self.register(path, CONNECTION)
         return path
 
@@ -283,14 +285,7 @@ def stub():
 
 
 def call(method, *args, ok=True):
-    result = subprocess.run(
-        ['gdbus', 'call', '--session', '--dest', BUS, '--object-path', '/top/remya/Core1',
-         '--method', f'{INTERFACE}.{method}', *args], capture_output=True, text=True, timeout=30)
-    if not ok:
-        assert result.returncode != 0, (args, result.stdout)
-        return result.stderr
-    assert result.returncode == 0, (args, result.stderr)
-    return json.loads(ast.literal_eval(result.stdout)[0])
+    return _smoke.gdbus_call(method, *args, ok=ok)
 
 
 def control(method, *args):
@@ -436,22 +431,11 @@ def checks():
 
 def session(binary, root):
     assert os.environ['DBUS_SYSTEM_BUS_ADDRESS'].startswith('unix:path=' + root), 'refusing the real system bus'
-    log = open(Path(root) / 'signals.log', 'w')
-    monitor = subprocess.Popen(['dbus-monitor', '--session'], stdout=log, stderr=subprocess.DEVNULL)
-    service = subprocess.Popen([binary, '--debug-root', root])
-    try:
-        for _ in range(50):
-            if subprocess.run(['gdbus', 'call', '--session', '--dest', BUS, '--object-path', '/top/remya/Core1',
-                               '--method', f'{INTERFACE}.Get', 'about'], capture_output=True).returncode == 0:
-                break
-            time.sleep(0.1)
+    with open(Path(root) / 'signals.log', 'w') as log, \
+         _smoke.managed_process(['dbus-monitor', '--session'], timeout=5, stdout=log, stderr=subprocess.DEVNULL), \
+         _smoke.managed_process([binary, '--debug-root', root]) as service:
+        _smoke.wait_service_ready(process=service)
         checks()
-    finally:
-        service.terminate()
-        service.wait(timeout=10)
-        monitor.terminate()
-        monitor.wait(timeout=5)
-        log.close()
     # Requests necessarily carry passwords, but nothing the service emits may.
     text = (Path(root) / 'signals.log').read_text()
     messages = re.split(r'\n(?=(?:signal|method call|method return|error) )', text)
@@ -475,9 +459,10 @@ def main():
         (Path(root) / 'config').mkdir()
         address = f'unix:path={root}/system-bus'
         daemon = subprocess.Popen(['dbus-daemon', '--session', '--nofork', f'--address={address}'])
-        environment = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=address, HOME=root,
-                           XDG_CONFIG_HOME=f'{root}/c', XDG_DATA_HOME=f'{root}/d', XDG_CACHE_HOME=f'{root}/k',
-                           XDG_STATE_HOME=f'{root}/s', GIO_USE_VFS='local', GSETTINGS_BACKEND='keyfile')
+        environment = _smoke.isolated_env(
+            root, extra={'DBUS_SYSTEM_BUS_ADDRESS': address, 'XDG_CONFIG_HOME': f'{root}/c',
+                         'XDG_DATA_HOME': f'{root}/d', 'XDG_CACHE_HOME': f'{root}/k',
+                         'XDG_STATE_HOME': f'{root}/s'})
         time.sleep(0.3)
         stubbed = subprocess.Popen([sys.executable, __file__, '--stub'], env=environment)
         time.sleep(0.5)

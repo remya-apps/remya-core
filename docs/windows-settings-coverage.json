@@ -10,36 +10,6 @@
       "title": "Set up a kiosk"
     },
     {
-      "uri": "ms-settings:signinoptions",
-      "page": "signin",
-      "sourceCategory": "Accounts",
-      "title": "Sign-in options"
-    },
-    {
-      "uri": "ms-settings:signinoptions-dynamiclock",
-      "page": "dynamic-lock",
-      "sourceCategory": "Accounts",
-      "title": "Sign-in options"
-    },
-    {
-      "uri": "ms-settings:sync",
-      "page": "backup",
-      "sourceCategory": "Accounts",
-      "title": "Sync your settings"
-    },
-    {
-      "uri": "ms-settings:backup",
-      "page": "backup",
-      "sourceCategory": "Accounts",
-      "title": "Sync your settings"
-    },
-    {
-      "uri": "ms-settings:signinoptions-launchfingerprintenrollment",
-      "page": "hello-fingerprint",
-      "sourceCategory": "Accounts",
-      "title": "Windows Hello setup"
-    },
-    {
       "uri": "ms-settings:yourinfo",
       "page": "your-info",
       "sourceCategory": "Accounts",
@@ -50,12 +20,6 @@
       "page": "installed",
       "sourceCategory": "Apps",
       "title": "Apps & Features"
-    },
-    {
-      "uri": "ms-settings:appsfeatures-app",
-      "page": "app-properties",
-      "sourceCategory": "Apps",
-      "title": "App features"
     },
     {
       "uri": "ms-settings:defaultapps",
@@ -74,12 +38,6 @@
       "page": "startup",
       "sourceCategory": "Apps",
       "title": "Startup apps"
-    },
-    {
-      "uri": "ms-settings:autoplay",
-      "page": "autoplay",
-      "sourceCategory": "Devices",
-      "title": "AutoPlay"
     },
     {
       "uri": "ms-settings:bluetooth",
@@ -116,30 +74,6 @@
       "page": "touchpad",
       "sourceCategory": "Devices",
       "title": "Touchpad"
-    },
-    {
-      "uri": "ms-settings:usb",
-      "page": "usb",
-      "sourceCategory": "Devices",
-      "title": "USB"
-    },
-    {
-      "uri": "ms-settings:mobile-devices",
-      "page": "mobile",
-      "sourceCategory": "Devices",
-      "title": "Your phone"
-    },
-    {
-      "uri": "ms-settings:easeofaccess-audio",
-      "page": "accessibility-hearing",
-      "sourceCategory": "Ease of access",
-      "title": "Audio"
-    },
-    {
-      "uri": "ms-settings:easeofaccess-closedcaptioning",
-      "page": "accessibility-hearing",
-      "sourceCategory": "Ease of access",
-      "title": "Closed captions"
     },
     {
       "uri": "ms-settings:easeofaccess-colorfilter",
@@ -188,18 +122,6 @@
       "page": "accessibility-interaction",
       "sourceCategory": "Ease of access",
       "title": "Mouse"
-    },
-    {
-      "uri": "ms-settings:easeofaccess-narrator",
-      "page": "narrator",
-      "sourceCategory": "Ease of access",
-      "title": "Narrator"
-    },
-    {
-      "uri": "ms-settings:easeofaccess-narrator-isautostartenabled",
-      "page": "narrator",
-      "sourceCategory": "Ease of access",
-      "title": "Narrator"
     },
     {
       "uri": "ms-settings:easeofaccess-visualeffects",
@@ -286,40 +208,16 @@
       "title": "Colors"
     },
     {
-      "uri": "ms-settings:personalization-lighting",
-      "page": "lighting",
-      "sourceCategory": "Personalization",
-      "title": "Dynamic Lighting"
-    },
-    {
       "uri": "ms-settings:fonts",
       "page": "fonts",
       "sourceCategory": "Personalization",
       "title": "Fonts"
     },
     {
-      "uri": "ms-settings:lockscreen",
-      "page": "lockscreen",
-      "sourceCategory": "Personalization",
-      "title": "Lock screen"
-    },
-    {
       "uri": "ms-settings:themes",
       "page": "themes",
       "sourceCategory": "Personalization",
       "title": "Themes"
-    },
-    {
-      "uri": "ms-settings:mobile-devices-addphone",
-      "page": "mobile",
-      "sourceCategory": "Phone",
-      "title": "Phone Link"
-    },
-    {
-      "uri": "ms-settings:mobile-devices-addphone-direct",
-      "page": "mobile",
-      "sourceCategory": "Phone",
-      "title": "Phone Link"
     },
     {
       "uri": "ms-settings:search",
@@ -412,18 +310,6 @@
       "title": "Display"
     },
     {
-      "uri": "ms-settings:deviceencryption",
-      "page": "encryption",
-      "sourceCategory": "System",
-      "title": "Encryption"
-    },
-    {
-      "uri": "ms-settings:quiethours",
-      "page": "focus",
-      "sourceCategory": "System",
-      "title": "Focus assist"
-    },
-    {
       "uri": "ms-settings:display-advancedgraphics",
       "page": "graphics",
       "sourceCategory": "System",
@@ -442,28 +328,10 @@
       "title": "Night light settings"
     },
     {
-      "uri": "ms-settings:project",
-      "page": "projection",
-      "sourceCategory": "System",
-      "title": "Projecting to this PC"
-    },
-    {
-      "uri": "ms-settings:remotedesktop",
-      "page": "remote-desktop",
-      "sourceCategory": "System",
-      "title": "Remote Desktop"
-    },
-    {
       "uri": "ms-settings:powersleep",
       "page": "power",
       "sourceCategory": "System",
       "title": "Power & sleep"
-    },
-    {
-      "uri": "ms-settings:presence",
-      "page": "presence",
-      "sourceCategory": "System",
-      "title": "Presence sensing"
     },
     {
       "uri": "ms-settings:storagesense",
@@ -506,18 +374,6 @@
       "page": "language",
       "sourceCategory": "Time and language",
       "title": "Language"
-    },
-    {
-      "uri": "ms-settings:speech",
-      "page": "speech",
-      "sourceCategory": "Time and language",
-      "title": "Speech"
-    },
-    {
-      "uri": "ms-settings:signinoptions-launchsecuritykeyenrollment",
-      "page": "security-key",
-      "sourceCategory": "Update and security",
-      "title": "Launch Security Key Enrollment"
     },
     {
       "uri": "ms-settings:windowsupdate",

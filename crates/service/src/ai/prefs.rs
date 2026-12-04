@@ -14,7 +14,7 @@ pub struct Prefs {
 pub struct Custom {
     pub id: String,
     pub name: String,
-    pub base_url: String,
+    pub(super) base_url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models_dev: Option<String>,
 }
@@ -22,6 +22,9 @@ pub struct Custom {
 /// Accepts https endpoints, or http only on a loopback host. Credentials in
 /// the URL are refused because the file is not secret storage.
 pub fn validate_base_url(url: &str) -> Result<(), String> {
+    if url.contains(['?', '#']) {
+        return Err("Base URL must not contain a query string or fragment".into());
+    }
     let error = || "Base URL must be https, or http on a loopback host".to_string();
     let uri: ureq::http::Uri = url.parse().map_err(|_| error())?;
     let authority = uri.authority().ok_or_else(error)?;
@@ -40,6 +43,14 @@ pub fn validate_base_url(url: &str) -> Result<(), String> {
         Some("https") if !host.is_empty() => Ok(()),
         Some("http") if loopback => Ok(()),
         _ => Err(error()),
+    }
+}
+
+impl Custom {
+    pub(super) fn public_base_url(&self) -> Option<&str> {
+        validate_base_url(&self.base_url)
+            .is_ok()
+            .then_some(self.base_url.as_str())
     }
 }
 
@@ -74,7 +85,7 @@ pub fn custom_id(name: &str) -> Option<String> {
 }
 
 impl Prefs {
-    pub fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), String> {
         let mut ids = HashSet::new();
         for custom in &self.custom {
             let slug = custom.id.strip_prefix("custom-").unwrap_or_default();
@@ -82,7 +93,6 @@ impl Prefs {
                 return Err("Invalid or duplicate custom provider id".into());
             }
             validate_name(&custom.name)?;
-            validate_base_url(&custom.base_url)?;
             if custom
                 .models_dev
                 .as_deref()
@@ -94,10 +104,11 @@ impl Prefs {
         Ok(())
     }
 
-    /// Missing file means defaults; an invalid file is an error so it is never overwritten.
+    /// Keep rejected URLs readable for removal. Structural failures leave the file untouched.
     pub fn load(path: &Path) -> Result<Self, String> {
         let prefs: Self = match fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
+            Ok(text) => toml::from_str(&text)
+                .map_err(|_| format!("{}: Invalid AI provider preferences", path.display()))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(e) => return Err(e.to_string()),
         };
@@ -109,7 +120,8 @@ impl Prefs {
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
         self.validate()?;
-        let text = toml::to_string(self).map_err(|e| e.to_string())?;
+        let text = toml::to_string(self)
+            .map_err(|_| "Could not prepare AI provider preferences for storage.")?;
         remya_display::atomic_write(path, text.as_bytes())
     }
 }
@@ -122,6 +134,7 @@ mod tests {
     fn base_url_requires_https_or_loopback_http() {
         for ok in [
             "https://api.example.com/v1",
+            "https://api.example.com/v1/%3F%23",
             "http://localhost:11434/v1",
             "http://127.0.0.1:8080",
             "http://[::1]:8080/v1",
@@ -132,6 +145,10 @@ mod tests {
             "http://api.example.com/v1",
             "ftp://example.com",
             "https://user:pw@example.com",
+            "https://api.example.com/v1?token=example",
+            "https://api.example.com/v1?",
+            "https://api.example.com/v1#example",
+            "https://api.example.com/v1#",
             "example.com",
             "",
         ] {

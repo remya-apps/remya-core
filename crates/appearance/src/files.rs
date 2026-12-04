@@ -132,11 +132,6 @@ pub(crate) fn key_file(content: &str) -> Result<glib::KeyFile, String> {
     Ok(parsed)
 }
 
-#[cfg(test)]
-fn edit_settings(content: &str, edits: &[(&str, Option<String>)]) -> Result<String, String> {
-    edit_group(content, "Settings", edits)
-}
-
 fn edit_group(
     content: &str,
     group: &str,
@@ -211,6 +206,10 @@ fn edit_group(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn edit_settings(content: &str, edits: &[(&str, Option<String>)]) -> Result<String, String> {
+        edit_group(content, "Settings", edits)
+    }
 
     #[test]
     fn updates_only_settings_keys_and_preserves_comments_and_other_groups() {

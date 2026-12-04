@@ -73,7 +73,8 @@ fn firmware_date(raw: &str) -> Result<String, String> {
     {
         return Err("Invalid firmware date; expected MM/DD/YYYY".into());
     }
-    remya_date_time::format_calendar_date(&format!("{}-{}-{}", &raw[6..10], &raw[..2], &raw[3..5]))
+    // ISO, so each app can apply the shared date format.
+    Ok(format!("{}-{}-{}", &raw[6..10], &raw[..2], &raw[3..5]))
 }
 
 fn field(result: Result<String, String>) -> Value {
@@ -169,6 +170,7 @@ mod tests {
         for invalid in ["", "9/8/25", "invalid", "09/08/2025 extra"] {
             assert!(firmware_date(invalid).is_err());
         }
+        assert_eq!(firmware_date("09/08/2025").unwrap(), "2025-09-08");
         for unavailable in [
             " ",
             "To Be Filled By O.E.M.",

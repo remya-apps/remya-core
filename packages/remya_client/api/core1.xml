@@ -8,7 +8,7 @@
        Get ai.provider/<id> returns {provider,usage,modelsDev}.
        Set ai.providers {id,enabled?,source?}, ai.credential {id,apiKey|cookie|clear}
        and ai.custom {add}|{remove} return ai.providers and emit Changed for
-       the written ID and ai.providers. -->
+       the written ID and ai.providers. Custom base URLs exclude queries, fragments and user information. -->
   <!-- Get/Set display-gamma controls live hyprsunset gamma (10-100).
        Get/Set display-gamma:<output> controls one active Wayland output (10-100).
        Both return {output,gamma,available,reason}. Changed uses display-gamma.
@@ -24,8 +24,7 @@
        (none|detect|script|manual), proxy.script (URL), proxy.http|https|socks
        (host:port or empty), proxy.ignore (JSON list). Changed uses the written ID. -->
   <!-- Power: Get power|battery-saver; Set power.5a4f0131 (JSON profile),
-       power.5e3af39c|power.8b4c8522|power.lock-after (seconds, 0=Never),
-       power.lock-before-sleep (bool),
+       power.5e3af39c|power.8b4c8522 (seconds, 0=Never),
        battery-saver.743773bd|battery-saver.07945503|battery-saver.power-source (bool),
        battery-saver.9b0caf70 (0,10,20,30,50,100 or boolean toggle).
        Get/Set battery-saver.off-threshold (-1=Follow turn-on,0=Never,30,50,70,80,90,100).
@@ -51,7 +50,9 @@
        Changed language. Get keyboard-layouts lists xkeyboard-config layouts; the input options
        language.keyboard-layouts ([{layout,variant}]) and language.keyboard-options (XKB options)
        use Set/Resolve input. -->
-  <!-- Sound: Get("sound") / Get("sound.*"), Set("sound.*", JSON); Changed("sound", state). -->
+  <!-- Sound: Get("sound") / Get("sound.*"), Set("sound.*", JSON); Changed("sound", state).
+       Set sound.pipewire-profile takes {card,profile}; sound.pipewire-port takes {direction,name,port}.
+       Get sound reports live card profiles and device ports. -->
   <!-- Cameras: Get cameras/cameras.*, Set cameras.* with JSON camera/serial/value;
        Resolve cameras:<node.name> system|settings; Changed cameras. Preview frames stay GUI-local. -->
   <!-- Touchscreen: Get input includes touchscreens, touch_displays and touch_error.
@@ -79,6 +80,9 @@
        Worker operations return busy state; Changed storage and cleanup report completion/errors.
        Package operations use the existing authorized private helper, never the system updater.
        See docs/public-api.md and docs/storage.md for payload bounds and deletion semantics. -->
+  <!-- Search indexing: Get search-index reads configured LocalSearch roots and writability.
+       Set search-index.add-folder {path,recursive}; search-index.remove-folder {entry,recursive}.
+       Both return the new state and emit Changed search-index. -->
   <interface name="top.remya.Core1">
     <!-- theme returns shared style_variant, theme_mode and contrast. Get/Set
          themes.material-contrast supports standard|medium|high. Ordinary shared theme
@@ -100,12 +104,11 @@
          Resolve default-apps accepts system or settings.
          installed-apps and installed-app:<id> read desktop/package inventory.
          installed-apps:<JSON query/source/sort> filters and sorts the same inventory.
-         calendar-date:<YYYY-MM-DD> formats a date under system LC_TIME.
          Set installed.c3c4a29c accepts JSON id/token and returns removed after readback.
          Native/system uninstall uses the authorized private helper; manual entries reject uninstall.
          Get appimages reads the AppImage library; appimages.* Set values are documented in docs/public-api.md.
          Changed topics background, accent, fonts, default-apps, installed-apps and appimages report updates. -->
-    <!-- external-tools:time/system/appearance lists installed external applications.
+    <!-- external-tools:time/system/appearance/accessibility lists installed external applications.
          Set system-more.localsend with open launches /usr/bin/localsend.
          Set the catalog tool ID with open launches only its fixed ordinary-user executable.
          input-method-tools lists installed input-method configurators. Set time-more.fcitx5 or
@@ -120,7 +123,8 @@
     <!-- Set google-account.cancel accepts {} and cancels pending authorization without revoking the grant. -->
     <!-- Get google-account returns {configured,pending,email,accountId,calendar,tasks,profile,avatarSync,error}.
          Set google-account.connect accepts {calendar?:bool,tasks?:bool,profile?:bool} and starts
-         desktop authorization. Set google-account.disconnect takes {} and revokes.
+         desktop authorization. Set google-account.disconnect takes {}, revokes and removes
+         the Calendar snapshot. Retry the same operation if cleanup fails.
          Set google-account.avatar-sync takes a boolean and returns Google account status.
          The effective avatar and sync errors are reported in account-information.
          Changed google-account is an empty invalidation. Tokens stay in Core. -->
@@ -145,6 +149,16 @@
       <arg type="s" name="request" direction="in"/>
       <arg type="s" name="result" direction="out"/>
     </method>
+    <!-- List or delete discoverable credentials on one security key.
+         Pass an empty credential ID for list. PIN is supplied over an anonymous
+         pipe. Credential data is returned only to the caller. -->
+    <method name="PasskeyCredentials">
+      <arg type="h" name="pin" direction="in"/>
+      <arg type="s" name="operation" direction="in"/>
+      <arg type="s" name="device" direction="in"/>
+      <arg type="s" name="credential" direction="in"/>
+      <arg type="s" name="result" direction="out"/>
+    </method>
     <!-- Manage opts a feature into persistence and returns its Get payload.
          Unknown features fail with InvalidArgument. Get/Reload never opt in. -->
     <method name="Manage">
@@ -165,6 +179,13 @@
       <arg name="id" type="s" direction="in"/>
       <arg name="value" type="s" direction="in"/>
       <arg name="revision" type="s" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <!-- Get backup.configuration-export exports the theme. Preview validates
+         it and returns {current,backup}; Set backup.configuration-restore
+         compares and atomically applies that review. -->
+    <method name="PreviewThemeBackup">
+      <arg name="backup" type="s" direction="in"/>
       <arg type="s" direction="out"/>
     </method>
     <method name="OpenApp">

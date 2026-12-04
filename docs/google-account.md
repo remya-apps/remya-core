@@ -57,9 +57,13 @@ replaced or disconnected. The former Calendar events scope lacked calendar-list
 access. Connect Calendar again to grant read-only access while preserving
 existing Tasks and profile permissions.
 
-Disconnect revokes the Google grant and removes the local Secret Service
-entry. Google revocation affects the account's whole Remya Apps project.
-A revocation error preserves the local entry so the user can retry.
+Disconnect suspends local Google access, revokes the grant, removes the
+Calendar snapshot, and clears the local Secret Service entry. Google revocation
+affects the account's whole Remya Apps project. If revocation or snapshot
+removal fails, retry Disconnect for the same account. Core keeps only the
+information needed to retry and reports no active Google capabilities until
+disconnect finishes. Snapshot cleanup can be retried after restarting Core
+without signing in again.
 
 ## Profile picture sync
 

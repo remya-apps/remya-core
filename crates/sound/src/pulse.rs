@@ -1,8 +1,12 @@
-use super::{Backend, Device, DevicePrefs, Direction, Snapshot, Stream};
+use super::{
+    Backend, Card, Device, DeviceKind, DevicePrefs, Direction, RouteAvailability, RouteChoice,
+    Snapshot, Stream,
+};
 use libpulse_binding as pulse;
 use pulse::{
     callbacks::ListResult,
     context::{Context, FlagSet, State, subscribe::InterestMaskSet},
+    def::{DevicePortType, PortAvailable},
     mainloop::standard::{IterateResult, Mainloop},
     operation::Operation,
     volume::{ChannelVolumes, Volume},
@@ -13,6 +17,34 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+/// The form factor names wearables and TVs even behind a generic port; the
+/// active port follows jacks that switch one device between speaker and headphones.
+fn device_kind(port: Option<DevicePortType>, form_factor: Option<&str>) -> DeviceKind {
+    match form_factor {
+        Some("headset" | "hands-free") => return DeviceKind::Headset,
+        Some("headphone") => return DeviceKind::Headphones,
+        Some("tv") => return DeviceKind::Display,
+        _ => {}
+    }
+    match port {
+        Some(DevicePortType::Headphones) => DeviceKind::Headphones,
+        Some(DevicePortType::Headset | DevicePortType::Handsfree) => DeviceKind::Headset,
+        Some(DevicePortType::HDMI | DevicePortType::TV) => DeviceKind::Display,
+        Some(
+            DevicePortType::Speaker
+            | DevicePortType::Line
+            | DevicePortType::SPDIF
+            | DevicePortType::Portable
+            | DevicePortType::HiFi
+            | DevicePortType::Car,
+        ) => DeviceKind::Speaker,
+        _ => match form_factor {
+            Some("internal" | "speaker" | "hifi" | "car" | "portable") => DeviceKind::Speaker,
+            _ => DeviceKind::Unknown,
+        },
+    }
+}
 
 pub struct RealPulse;
 struct Connection {
@@ -86,7 +118,7 @@ impl Connection {
 }
 
 /// One blocking subscription for the service, independent of inventory reads.
-pub fn watch_default_output(notify: impl Fn() + Clone + 'static) {
+pub fn watch_devices(notify: impl Fn() + Clone + 'static) {
     loop {
         let _ = watch_connection(notify.clone());
         thread::sleep(Duration::from_secs(5));
@@ -101,7 +133,10 @@ fn watch_connection(notify: impl Fn() + Clone + 'static) -> Result<(), String> {
         .set_subscribe_callback(Some(Box::new(move |_, _, _| changed())));
     let result = Rc::new(Cell::new(false));
     let operation = connection.context.subscribe(
-        InterestMaskSet::SINK | InterestMaskSet::SERVER,
+        InterestMaskSet::SINK
+            | InterestMaskSet::SOURCE
+            | InterestMaskSet::CARD
+            | InterestMaskSet::SERVER,
         callback(&result),
     );
     connection.success(operation, result)?;
@@ -136,11 +171,34 @@ fn prefs(volume: &ChannelVolumes, muted: bool) -> DevicePrefs {
 }
 fn safe_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.len() > 4096 || name.contains('\0') {
-        Err("Invalid audio device name".into())
+        Err("Invalid audio name".into())
     } else {
         Ok(())
     }
 }
+fn route_choice(
+    name: Option<&str>,
+    description: Option<&str>,
+    availability: RouteAvailability,
+) -> Option<RouteChoice> {
+    let name = name?;
+    Some(RouteChoice {
+        name: name.into(),
+        description: description.unwrap_or(name).into(),
+        availability,
+    })
+}
+
+impl From<PortAvailable> for RouteAvailability {
+    fn from(availability: PortAvailable) -> Self {
+        match availability {
+            PortAvailable::Yes => Self::Available,
+            PortAvailable::No => Self::Unavailable,
+            PortAvailable::Unknown => Self::Unknown,
+        }
+    }
+}
+
 fn callback(result: &Rc<Cell<bool>>) -> Box<dyn FnMut(bool)> {
     let out = result.clone();
     Box::new(move |success| out.set(success))
@@ -162,6 +220,47 @@ impl Backend for RealPulse {
         let op = connection
             .context
             .introspect()
+            .get_card_info_list(move |result| match result {
+                ListResult::Item(card) => {
+                    if let Some(name) = &card.name {
+                        out.borrow_mut().cards.push(Card {
+                            name: name.to_string(),
+                            description: card
+                                .proplist
+                                .get_str("device.description")
+                                .unwrap_or_else(|| name.to_string()),
+                            active_profile: card
+                                .active_profile
+                                .as_ref()
+                                .and_then(|profile| profile.name.as_deref())
+                                .map(String::from),
+                            profiles: card
+                                .profiles
+                                .iter()
+                                .filter_map(|profile| {
+                                    route_choice(
+                                        profile.name.as_deref(),
+                                        profile.description.as_deref(),
+                                        if profile.available {
+                                            RouteAvailability::Available
+                                        } else {
+                                            RouteAvailability::Unavailable
+                                        },
+                                    )
+                                })
+                                .collect(),
+                        });
+                    }
+                }
+                ListResult::Error => failed.set(true),
+                ListResult::End => {}
+            });
+        connection.wait(op)?;
+        let failed = error.clone();
+        let out = state.clone();
+        let op = connection
+            .context
+            .introspect()
             .get_sink_info_list(move |result| match result {
                 ListResult::Item(s) => {
                     if let Some(name) = &s.name {
@@ -173,10 +272,30 @@ impl Backend for RealPulse {
                                 .as_ref()
                                 .map_or_else(|| name.to_string(), |s| s.to_string()),
                             direction: Direction::Output,
+                            kind: device_kind(
+                                s.active_port.as_ref().map(|port| port.r#type),
+                                s.proplist.get_str("device.form_factor").as_deref(),
+                            ),
                             preferences: prefs(&s.volume, s.mute),
                             rate: s.sample_spec.rate,
                             channels: s.sample_spec.channels,
                             state: format!("{:?}", s.state),
+                            active_port: s
+                                .active_port
+                                .as_ref()
+                                .and_then(|port| port.name.as_deref())
+                                .map(String::from),
+                            ports: s
+                                .ports
+                                .iter()
+                                .filter_map(|port| {
+                                    route_choice(
+                                        port.name.as_deref(),
+                                        port.description.as_deref(),
+                                        port.available.into(),
+                                    )
+                                })
+                                .collect(),
                         });
                     }
                 }
@@ -200,10 +319,33 @@ impl Backend for RealPulse {
                                 .as_ref()
                                 .map_or_else(|| name.to_string(), |s| s.to_string()),
                             direction: Direction::Input,
+                            kind: device_kind(
+                                s.active_port.as_ref().map(|port| port.r#type),
+                                s.proplist.get_str("device.form_factor").as_deref(),
+                            ),
                             preferences: prefs(&s.volume, s.mute),
                             rate: s.sample_spec.rate,
                             channels: s.sample_spec.channels,
                             state: format!("{:?}", s.state),
+                            // Monitor sources share their output port with the sink.
+                            active_port: s
+                                .active_port
+                                .as_ref()
+                                .filter(|_| s.monitor_of_sink.is_none())
+                                .and_then(|port| port.name.as_deref())
+                                .map(String::from),
+                            ports: s
+                                .ports
+                                .iter()
+                                .filter(|_| s.monitor_of_sink.is_none())
+                                .filter_map(|port| {
+                                    route_choice(
+                                        port.name.as_deref(),
+                                        port.description.as_deref(),
+                                        port.available.into(),
+                                    )
+                                })
+                                .collect(),
                         });
                     }
                 }
@@ -272,6 +414,9 @@ impl Backend for RealPulse {
             return Err("Cannot read the complete audio inventory".into());
         }
         let mut snapshot = state.borrow().clone();
+        snapshot
+            .cards
+            .sort_by(|a, b| a.description.cmp(&b.description).then(a.name.cmp(&b.name)));
         snapshot.devices.sort_by(|a, b| {
             a.description
                 .to_lowercase()
@@ -287,6 +432,36 @@ impl Backend for RealPulse {
         let op = match direction {
             Direction::Output => c.context.set_default_sink(name, move |v| out.set(v)),
             Direction::Input => c.context.set_default_source(name, move |v| out.set(v)),
+        };
+        c.success(op, result)
+    }
+    fn set_profile(&mut self, card: &str, profile: &str) -> Result<(), String> {
+        safe_name(card)?;
+        safe_name(profile)?;
+        let mut c = Connection::new()?;
+        let result = Rc::new(Cell::new(false));
+        let op =
+            c.context
+                .introspect()
+                .set_card_profile_by_name(card, profile, Some(callback(&result)));
+        c.success(op, result)
+    }
+    fn set_port(&mut self, direction: Direction, device: &str, port: &str) -> Result<(), String> {
+        safe_name(device)?;
+        safe_name(port)?;
+        let mut c = Connection::new()?;
+        let result = Rc::new(Cell::new(false));
+        let op = match direction {
+            Direction::Output => {
+                c.context
+                    .introspect()
+                    .set_sink_port_by_name(device, port, Some(callback(&result)))
+            }
+            Direction::Input => c.context.introspect().set_source_port_by_name(
+                device,
+                port,
+                Some(callback(&result)),
+            ),
         };
         c.success(op, result)
     }
@@ -384,5 +559,30 @@ impl Backend for RealPulse {
             ),
         };
         c.success(op, result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_kind_prefers_wearable_form_factors_then_the_active_port() {
+        use DeviceKind::*;
+        for (port, form_factor, kind) in [
+            (
+                Some(DevicePortType::Headphones),
+                Some("internal"),
+                Headphones,
+            ),
+            (Some(DevicePortType::Speaker), Some("internal"), Speaker),
+            (Some(DevicePortType::Headset), Some("headset"), Headset),
+            (Some(DevicePortType::Analog), Some("headphone"), Headphones),
+            (Some(DevicePortType::HDMI), None, Display),
+            (Some(DevicePortType::Bluetooth), Some("portable"), Speaker),
+            (None, None, Unknown),
+        ] {
+            assert_eq!(device_kind(port, form_factor), kind);
+        }
     }
 }

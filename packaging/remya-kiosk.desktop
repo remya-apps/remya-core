@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Remya Kiosk
+Comment=Start the dedicated single-application Wayland session
+Exec=/usr/lib/remya-core/remya-kiosk-session
+TryExec=/usr/lib/remya-core/remya-kiosk-session
+Type=Application

@@ -1,13 +1,13 @@
 """Verify standalone Core residency and reload PSS on an isolated bus."""
-import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 
-ROOT = Path(__file__).resolve().parents[1]
+import _smoke
+
+ROOT = _smoke.ROOT
 BINARIES = ROOT / 'target/release'
 
 
@@ -17,22 +17,11 @@ def pss(pid):
 
 
 def checks():
-    service = subprocess.Popen([str(BINARIES / 'remyad')])
     cli = BINARIES / 'remya'
     def call(*args):
-        result = subprocess.run([str(cli), *args], capture_output=True, text=True, timeout=35)
-        assert result.returncode == 0, result.stderr
-        return json.loads(result.stdout)
-    try:
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                call('get', 'theme')
-                break
-            except AssertionError:
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(.1)
+        return _smoke.cli_call(cli, *args, timeout=35)
+    with _smoke.managed_process([str(BINARIES / 'remyad')]) as service:
+        _smoke.wait_service_ready(process=service)
         # The standalone theme read can finish before other subsystems warm up.
         # Measure repeated reloads after the first full read.
         call('reload')
@@ -47,10 +36,6 @@ def checks():
         print('PASS: standalone Core residency and reload:', output)
         call('quit')
         service.wait(timeout=10)
-    finally:
-        if service.poll() is None:
-            service.terminate()
-            service.wait(timeout=10)
 
 
 if __name__ == '__main__':
@@ -58,7 +43,7 @@ if __name__ == '__main__':
         checks()
     else:
         with tempfile.TemporaryDirectory(prefix='remya-resident-') as temporary:
-            environment = dict(os.environ, HOME=temporary, XDG_CONFIG_HOME=temporary + '/config',
-                               XDG_DATA_HOME=temporary + '/data', GSETTINGS_BACKEND='keyfile',
-                               GIO_USE_VFS='local', NO_AT_BRIDGE='1', GTK_USE_PORTAL='0')
+            environment = _smoke.isolated_env(
+                temporary, extra={'NO_AT_BRIDGE': '1', 'GTK_USE_PORTAL': '0'}
+            )
             subprocess.run(['dbus-run-session', '--', sys.executable, __file__, '--session'], env=environment, check=True, timeout=90)

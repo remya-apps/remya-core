@@ -179,6 +179,7 @@ void main() {
           ('Manage', ['display']),
           ('Set', ['themes.material-theme-mode', 'dark']),
           ('Replace', ['remya-bar.pos', '"top"', 'rev1']),
+          ('PreviewThemeBackup', ['{}']),
           ('OpenApp', ['remya-bar', 'general']),
           ('List', ['']),
           ('Search', ['accent']),
@@ -381,9 +382,15 @@ void main() {
         expect((await client2.call('Get', ['theme']))['version'], 1);
 
         final received = <SettingsChange>[];
-        final sub = client2.changes.listen(received.add);
+        final firstSignal = Completer<SettingsChange>();
+        final sub = client2.changes.listen((event) {
+          received.add(event);
+          if (!firstSignal.isCompleted) {
+            firstSignal.complete(event);
+          }
+        });
         addTearDown(sub.cancel);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await sharedBus.ping();
 
         await client1.close();
         expect(sharedBus.closeCount, 0);
@@ -401,7 +408,7 @@ void main() {
           DBusString('theme'),
           DBusString(jsonEncode(harness.object.themeValue)),
         ]);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await firstSignal.future.timeout(const Duration(seconds: 2));
         expect(received, hasLength(1));
         expect(received.single.topic, 'theme');
 
@@ -440,14 +447,31 @@ void main() {
       final events = <SettingsChange>[];
       final errors = <Object>[];
       var done = false;
+      Completer<void>? eventSignal;
+
+      Future<void> waitForEvents(int count) async {
+        while (events.length < count) {
+          final signal = Completer<void>();
+          eventSignal = signal;
+          await signal.future.timeout(const Duration(seconds: 2));
+        }
+      }
 
       final sub = client.watch().listen(
-        events.add,
+        (event) {
+          events.add(event);
+          final signal = eventSignal;
+          if (signal != null && !signal.isCompleted) {
+            eventSignal = null;
+            signal.complete();
+          }
+        },
         onError: errors.add,
         onDone: () => done = true,
       );
 
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await waitForEvents(1);
+      await bus.ping();
       expect(events, hasLength(1));
       expect(events.first.topic, 'theme');
       expect(events.first.value['theme']['theme_mode'], 'light');
@@ -466,7 +490,7 @@ void main() {
           }),
         ),
       ]);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await waitForEvents(2);
       expect(events, hasLength(2));
       expect(events[1].topic, 'theme');
       expect(events[1].value['theme']['theme_mode'], 'dark');
@@ -477,7 +501,7 @@ void main() {
         DBusString('accent'),
         DBusString(jsonEncode({'color': '#112233'})),
       ]);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await waitForEvents(3);
       expect(events, hasLength(3));
       expect(events[2].topic, 'accent');
       expect(events[2].value, {'color': '#112233'});
@@ -489,24 +513,35 @@ void main() {
         DBusString('accent'),
         DBusString(jsonEncode({'color': '#445566'})),
       ]);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await harness.serviceBus.ping();
+      await bus.ping();
       expect(events, hasLength(3));
       expect(errors, isEmpty);
       expect(done, isFalse);
 
       // Client close cancels any remaining watchers before closing owned bus.
       final events2 = <SettingsChange>[];
-      var done2 = false;
+      final firstEvent2 = Completer<void>();
+      final done2 = Completer<void>();
       final sub2 = client.watch().listen(
-        events2.add,
-        onDone: () => done2 = true,
+        (event) {
+          events2.add(event);
+          if (!firstEvent2.isCompleted) {
+            firstEvent2.complete();
+          }
+        },
+        onDone: () {
+          if (!done2.isCompleted) {
+            done2.complete();
+          }
+        },
       );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await firstEvent2.future.timeout(const Duration(seconds: 2));
       expect(events2, hasLength(1));
 
       await client.close();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(done2, isTrue);
+      await done2.future.timeout(const Duration(seconds: 2));
+      expect(done2.isCompleted, isTrue);
       expect(bus.closeCount, 1);
       await sub2.cancel();
     });
@@ -523,15 +558,24 @@ void main() {
 
       final client = SettingsClient(bus: bus);
       final errors = <Object>[];
-      final sub = client.changes.listen((_) {}, onError: errors.add);
+      final errorSeen = Completer<Object>();
+      final sub = client.changes.listen(
+        (_) {},
+        onError: (Object error) {
+          errors.add(error);
+          if (!errorSeen.isCompleted) {
+            errorSeen.complete(error);
+          }
+        },
+      );
       addTearDown(sub.cancel);
 
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await bus.ping();
       await harness.object.emitSignal(settingsInterface, 'Changed', [
         DBusString('theme'),
         DBusString('{bad json'),
       ]);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await errorSeen.future.timeout(const Duration(seconds: 2));
 
       expect(errors.single, isA<FormatException>());
     });

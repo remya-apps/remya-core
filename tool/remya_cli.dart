@@ -5,7 +5,7 @@ import 'package:dbus/dbus.dart';
 import 'package:remya_client/settings_contract.dart';
 
 const usage = '''Usage: remya <command> [arguments]
-  get <theme|system|system-information|hostname|display|display-brightness|background|accent|fonts|startup|startup-candidates:query|network|proxy|airplane|bluetooth|sound|power|battery-saver|battery-history:json|cameras|account-information|updates|storage|printers|cleanup|font-search:query|font:family|catalog|about|page:id|setting-id>  Read state or metadata
+  get <theme|system|system-information|hostname|display|display-brightness|background|accent|typography|fonts|startup|startup-candidates:query|network|proxy|airplane|bluetooth|sound|power|battery-saver|battery-history:json|cameras|account-information|updates|storage|printers|cleanup|font-search:query|font:family|catalog|about|page:id|setting-id>  Read state or metadata
   manage <feature>                   Start managing the current system snapshot
   set <setting-id> <value|->           Apply an available setting; - reads the value from stdin
   get google-account                   Read the shared Google account status
@@ -14,7 +14,12 @@ const usage = '''Usage: remya <command> [arguments]
   set google-account.disconnect '{}'  Revoke the shared Google connection
   google-calendar <json|->            Read Google calendars and events; - reads JSON from stdin
   google-tasks <json|->               Run an account-bound Google Tasks operation; - reads JSON from stdin
+  passkey-list <device-id>           List passkeys on a security key
+  passkey-delete <device-id> <id>     Delete one passkey from a security key
   replace <setting-id> <json|-> <revision>  Save an app preference if unchanged
+  theme-backup-preview <json|->       Validate a theme backup and print a restore review
+  get backup.configuration-export    Export the shared Material theme as JSON
+  set backup.configuration-restore <json|->  Restore a reviewed theme backup
   open-app <app> [page]              Open registered application settings
   install-appimage <path>            Install an AppImage and show its progress in Settings
   list                               List all controls and availability
@@ -32,6 +37,14 @@ const usage = '''Usage: remya <command> [arguments]
 All successful commands print JSON. Writes use the same backend as the GUI.
 ''';
 
+Future<String> _readThemeBackupInput() async {
+  try {
+    return await readThemeBackup(stdin);
+  } on FormatException catch (error) {
+    throw ArgumentError(error.message);
+  }
+}
+
 Future<void> main(List<String> arguments) async {
   if (arguments.isEmpty || arguments.singleOrNull == '--help') {
     stdout.write(usage);
@@ -41,6 +54,37 @@ Future<void> main(List<String> arguments) async {
   try {
     final command = arguments.first;
     final args = arguments.skip(1).toList();
+    if (command == 'passkey-list' || command == 'passkey-delete') {
+      final deleting = command == 'passkey-delete';
+      if (args.length != (deleting ? 2 : 1)) {
+        throw ArgumentError(
+          'Expected a device ID and, for deletion, a credential ID.',
+        );
+      }
+      if (stdin.hasTerminal) stderr.write('Security key PIN: ');
+      final echo = stdin.hasTerminal ? stdin.echoMode : null;
+      final String? pin;
+      try {
+        if (echo != null) stdin.echoMode = false;
+        pin = stdin.readLineSync(encoding: utf8);
+      } finally {
+        if (echo != null) {
+          stdin.echoMode = echo;
+          stderr.writeln();
+        }
+      }
+      if (pin == null) throw ArgumentError('A security key PIN is required.');
+      stdout.writeln(
+        jsonEncode(
+          await client.passkeyCredentials(
+            device: args.first,
+            pin: pin,
+            deleteCredential: deleting ? args.last : null,
+          ),
+        ),
+      );
+      return;
+    }
     if (command == 'list') {
       if (args.isNotEmpty) throw ArgumentError('list takes no arguments');
       final controls = <dynamic>[];
@@ -90,6 +134,7 @@ Future<void> main(List<String> arguments) async {
       'manage': 'Manage',
       'set': 'Set',
       'replace': 'Replace',
+      'theme-backup-preview': 'PreviewThemeBackup',
       'open-app': 'OpenApp',
       'list': 'List',
       'search': 'Search',
@@ -103,9 +148,10 @@ Future<void> main(List<String> arguments) async {
     final method = methods[command];
     if (method == null) throw ArgumentError('Unknown command: $command');
     // Passwords stay out of the process list by arriving on stdin.
-    final values =
-        {'google-tasks', 'google-calendar'}.contains(command) &&
-            args.singleOrNull == '-'
+    final values = command == 'theme-backup-preview' && args.singleOrNull == '-'
+        ? [await _readThemeBackupInput()]
+        : {'google-tasks', 'google-calendar'}.contains(command) &&
+              args.singleOrNull == '-'
         ? [(await utf8.decoder.bind(stdin).join()).trim()]
         : command == 'open' && args.isEmpty
         ? ['home']
@@ -116,7 +162,9 @@ Future<void> main(List<String> arguments) async {
               args[1] == '-'
         ? [
             args[0],
-            (await utf8.decoder.bind(stdin).join()).trim(),
+            command == 'set' && args[0] == themeBackupRestoreSettingId
+                ? await _readThemeBackupInput()
+                : (await utf8.decoder.bind(stdin).join()).trim(),
             ...args.skip(2),
           ]
         : args;

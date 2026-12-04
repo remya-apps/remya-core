@@ -1,8 +1,9 @@
 //! Request paths whose work must not run under the system-feature State lock.
 use crate::{
-    ai,
+    ai, passkey_request,
     paths::Roots,
-    state::{SharedTheme, State},
+    shared_tables::{PREFERENCES, SharedFile},
+    state::State,
 };
 use remya_applications as applications;
 use remya_background::{BackgroundManager, RealDesktop};
@@ -19,6 +20,8 @@ const GOOGLE_AVATAR_SYNC: &str = "google-account.avatar-sync";
 const GOOGLE_CANCEL: &str = "google-account.cancel";
 const GOOGLE_DISCONNECT: &str = "google-account.disconnect";
 
+const SHARED_REASON: &str = "Applies to all Remy'a apps.";
+
 pub fn is_google_account_write(id: &str) -> bool {
     [
         GOOGLE_CONNECT,
@@ -33,10 +36,13 @@ pub fn is_google_account_write(id: &str) -> bool {
 pub struct Requests {
     pub ai: Arc<ai::Ai>,
     pub google_account: Arc<remya_google_account::Account>,
-    pub theme: Arc<Mutex<SharedTheme>>,
+    pub theme: Arc<Mutex<SharedFile>>,
+    /// One file for each of [`PREFERENCES`].
+    pub shared: Arc<[Mutex<SharedFile>]>,
     pub background: Arc<Mutex<BackgroundManager<RealDesktop>>>,
     pub apps: Arc<Mutex<remya_app_preferences::Store>>,
     pub software_dimming: Arc<Mutex<SoftwareDimming>>,
+    kiosk: Arc<Mutex<remya_kiosk::Kiosk>>,
     catalog_prefixes: Arc<BTreeSet<String>>,
 }
 
@@ -68,9 +74,15 @@ impl Requests {
             }
         }
         Self {
-            theme: Arc::new(Mutex::new(SharedTheme::new(
+            theme: Arc::new(Mutex::new(SharedFile::theme(
                 roots.shared.join("theme.toml"),
             ))),
+            shared: PREFERENCES
+                .map(|table| {
+                    let path = roots.shared.join(format!("{}.toml", table.name));
+                    Mutex::new(SharedFile::new(table, path))
+                })
+                .into(),
             background: Arc::new(Mutex::new(background)),
             ai: Arc::new(ai::Ai::new(
                 roots.shared.join("ai.toml"),
@@ -87,6 +99,9 @@ impl Requests {
                 remya_display::atomic_write,
             ))),
             software_dimming: Arc::default(),
+            kiosk: Arc::new(Mutex::new(remya_kiosk::Kiosk::new(
+                roots.system.join(remya_kiosk::CONFIG_FILE),
+            ))),
             catalog_prefixes: Arc::new(prefixes),
         }
     }
@@ -94,6 +109,10 @@ impl Requests {
     pub fn is_app_setting(&self, id: &str) -> bool {
         remya_app_preferences::setting_prefix(id)
             .is_some_and(|prefix| !self.catalog_prefixes.contains(prefix))
+    }
+
+    pub fn stop_kiosk(&self) -> Result<(), String> {
+        self.kiosk.lock().unwrap().stop_preview()
     }
 
     pub fn execute(
@@ -110,6 +129,17 @@ impl Requests {
                 _ => None,
             };
         }
+        for file in self.shared.iter() {
+            let mut file = file.lock().unwrap();
+            match method {
+                "Get" if file.name() == key => return Some(file.read()),
+                "Get" if file.owns(key) => {
+                    return Some(file.setting(key, &SHARED_REASON.into()));
+                }
+                "Set" if file.owns(key) => return Some(file.set(key, &args[1])),
+                _ => {}
+            }
+        }
         if ["Get", "Set", "Replace"].contains(&method) && self.is_app_setting(key) {
             let mut apps = self.apps.lock().unwrap();
             return Some(match method {
@@ -125,9 +155,38 @@ impl Requests {
             "OpenApp" => Some(self.apps.lock().unwrap().open(key, &args[1])),
             "Get" if ai::Ai::is_get(key) => Some(self.ai.get(key)),
             "Set" if ai::SET_IDS.contains(&key) => Some(self.ai.set(key, &args[1])),
+            "Set" if key == passkey_request::DELETE => Some(Err(
+                "InvalidArgument:Use PasskeyCredentials with an anonymous PIN pipe.".into(),
+            )),
+            "Set" if key == passkey_request::OPEN_PROVIDER => {
+                Some(passkey_request::open_provider(&args[1]))
+            }
+            "Set" if remya_kiosk::IDS.contains(&key) => {
+                Some(self.kiosk.lock().unwrap().set(key, &args[1]))
+            }
             "Set" if is_google_account_write(key) => Some(self.write_google_account(key, &args[1])),
             "Get" => match key {
                 GOOGLE_ACCOUNT => Some(Ok(serde_json::json!(self.google_account.status()))),
+                "passkeys" => Some(Ok(passkey_request::state())),
+                passkey_request::LIST
+                | passkey_request::DELETE
+                | passkey_request::OPEN_PROVIDER => {
+                    let mut value = passkey_request::state();
+                    value["id"] = key.into();
+                    let supported = if key == passkey_request::OPEN_PROVIDER {
+                        value["providers"]
+                            .as_array()
+                            .is_some_and(|providers| !providers.is_empty())
+                    } else {
+                        value["available"] == true
+                    };
+                    value["availability"] = if supported { "available" } else { "planned" }.into();
+                    Some(Ok(value))
+                }
+                "kiosk" => Some(Ok(self.kiosk.lock().unwrap().read())),
+                _ if remya_kiosk::IDS.contains(&key) => {
+                    Some(Ok(self.kiosk.lock().unwrap().read_setting(key)))
+                }
                 "theme" => Some(self.theme.lock().unwrap().read()),
                 "accent" => Some(Ok(self.background.lock().unwrap().accent_state())),
                 "installed-apps" => Some(applications::read()),

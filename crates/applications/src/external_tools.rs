@@ -5,48 +5,92 @@ use std::{
     path::Path,
     process::{Command, Stdio},
 };
-pub const IDS: [&str; 9] = [
-    "time-more.fcitx5",
-    "time-more.ibus",
-    "system-more.kde",
-    "system-more.gnome",
-    "appearance-more.qt6ct",
-    "appearance-more.kvantum",
-    "appearance-more.gtk",
-    "appearance-more.gnome-tweaks",
-    "system-more.localsend",
-];
-const TOOLS: [(&str, &str, &str, &str); 9] = [
+const TOOLS: &[(&str, &str, &str, &str)] = &[
     (
-        IDS[0],
+        "time-more.fcitx5",
         "Fcitx 5 Configuration",
         "fcitx5-configtool",
         "fcitx",
     ),
-    (IDS[1], "IBus Preferences", "ibus-setup", "ibus-setup"),
     (
-        IDS[2],
+        "time-more.ibus",
+        "IBus Preferences",
+        "ibus-setup",
+        "ibus-setup",
+    ),
+    (
+        "system-more.kde",
         "KDE System Settings",
         "systemsettings",
         "systemsettings",
     ),
     (
-        IDS[3],
+        "system-more.gnome",
         "GNOME Settings",
         "gnome-control-center",
         "org.gnome.Settings",
     ),
     (
-        IDS[4],
+        "system-more.localsend",
+        "LocalSend",
+        "localsend",
+        "localsend",
+    ),
+    (
+        "system-more.kdeconnect",
+        "KDE Connect",
+        "kdeconnect-app",
+        "kdeconnect",
+    ),
+    ("system-more.rustdesk", "RustDesk", "rustdesk", "rustdesk"),
+    (
+        "system-more.pomodoro",
+        "Pomodoro",
+        "gnome-pomodoro",
+        "gnome-pomodoro",
+    ),
+    (
+        "appearance-more.qt6ct",
         "Qt 6 Settings",
         "qt6ct",
         "preferences-desktop-theme",
     ),
-    (IDS[5], "Kvantum Manager", "kvantummanager", "kvantum"),
-    (IDS[6], "GTK Settings", "nwg-look", "nwg-look"),
-    (IDS[7], "GNOME Tweaks", "gnome-tweaks", "org.gnome.tweaks"),
-    (IDS[8], "LocalSend", "localsend", "localsend"),
+    (
+        "appearance-more.kvantum",
+        "Kvantum Manager",
+        "kvantummanager",
+        "kvantum",
+    ),
+    (
+        "appearance-more.gtk",
+        "GTK Settings",
+        "nwg-look",
+        "nwg-look",
+    ),
+    (
+        "appearance-more.gnome-tweaks",
+        "GNOME Tweaks",
+        "gnome-tweaks",
+        "org.gnome.tweaks",
+    ),
+    (
+        "appearance-more.openrgb",
+        "OpenRGB",
+        "openrgb",
+        "org.openrgb.OpenRGB",
+    ),
+    (
+        "accessibility-more.orca",
+        "Orca screen reader",
+        "orca",
+        "orca",
+    ),
 ];
+
+pub fn is_setting(id: &str) -> bool {
+    TOOLS.iter().any(|tool| tool.0 == id)
+}
+
 fn launch_error(id: &str) -> Option<&'static str> {
     if id == "system-more.gnome"
         && !std::env::var("XDG_CURRENT_DESKTOP")
@@ -60,16 +104,22 @@ fn launch_error(id: &str) -> Option<&'static str> {
     }
 }
 fn detected(root: &Path, group: &str) -> Value {
-    json!({"tools":TOOLS.iter().filter(|(id,_,binary,_)|id.starts_with(&format!("{group}-more.")) && root.join(binary).metadata().is_ok_and(|m|m.is_file()&&m.permissions().mode()&0o111!=0)).map(|(id,name,_,icon)|json!({"id":id,"name":name,"icon":icon,"launch_error":launch_error(id)})).collect::<Vec<_>>()})
+    let prefix = format!("{group}-more.");
+    let tools = TOOLS.iter()
+        .filter(|(id, _, binary, _)| id.starts_with(&prefix) &&
+            root.join(binary).metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+        .map(|(id, name, _, icon)| json!({"id":id,"name":name,"icon":icon,"launch_error":launch_error(id)}))
+        .collect::<Vec<_>>();
+    json!({"tools": tools})
 }
 pub fn read(group: &str) -> Result<Value, String> {
-    if !["time", "system", "appearance"].contains(&group) {
+    if !["time", "system", "appearance", "accessibility"].contains(&group) {
         return Err("InvalidArgument:Unknown external settings group".into());
     }
     Ok(detected(Path::new("/usr/bin"), group))
 }
 pub fn read_setting(id: &str) -> Result<Value, String> {
-    if !IDS.contains(&id) {
+    if !is_setting(id) {
         return Err("InvalidArgument:Unknown external settings tool".into());
     }
     read(id.split_once("-more.").unwrap().0)
@@ -90,7 +140,11 @@ pub fn open(id: &str) -> Result<Value, String> {
     {
         return Err("Unavailable:External configuration tool is not installed".into());
     }
-    let mut child = Command::new(Path::new("/usr/bin").join(binary))
+    let mut command = Command::new(Path::new("/usr/bin").join(binary));
+    if id == "accessibility-more.orca" {
+        command.arg("--setup");
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -124,7 +178,10 @@ mod tests {
                 .is_empty()
         );
         std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(detected(root.path(), "time")["tools"][0]["id"], IDS[0]);
+        assert_eq!(
+            detected(root.path(), "time")["tools"][0]["id"],
+            "time-more.fcitx5"
+        );
         let localsend = root.path().join("localsend");
         std::fs::write(&localsend, "").unwrap();
         assert!(

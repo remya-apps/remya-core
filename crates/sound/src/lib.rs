@@ -1,10 +1,12 @@
 //! Per-user audio through PipeWire's PulseAudio protocol; no privileged process or shell commands.
 pub mod pulse;
+mod routing;
+pub use routing::{Card, RouteAvailability, RouteChoice};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub const IDS: [&str; 12] = [
+pub const IDS: [&str; 14] = [
     "sound.output-device",
     "sound.output-volume",
     "sound.output-muted",
@@ -13,6 +15,8 @@ pub const IDS: [&str; 12] = [
     "sound.input-muted",
     "sound.device-volume",
     "sound.device-muted",
+    "sound.pipewire-profile",
+    "sound.pipewire-port",
     "sound.stream-volume",
     "sound.stream-muted",
     "sound.stream-device",
@@ -34,16 +38,32 @@ pub struct DevicePrefs {
     pub channels: Vec<u32>,
     pub muted: bool,
 }
+/// What a device physically is, for icons and labels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceKind {
+    Speaker,
+    Headphones,
+    Headset,
+    Display,
+    #[default]
+    Unknown,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Device {
     pub name: String,
     pub index: u32,
     pub description: String,
     pub direction: Direction,
+    pub kind: DeviceKind,
     pub preferences: DevicePrefs,
     pub rate: u32,
     pub channels: u8,
     pub state: String,
+    #[serde(default)]
+    pub active_port: Option<String>,
+    #[serde(default)]
+    pub ports: Vec<RouteChoice>,
 }
 impl Device {
     pub fn percent(&self) -> f64 {
@@ -67,6 +87,8 @@ pub struct Snapshot {
     pub default_output: Option<String>,
     pub default_input: Option<String>,
     pub devices: Vec<Device>,
+    #[serde(default)]
+    pub cards: Vec<Card>,
     pub streams: Vec<Stream>,
 }
 pub fn volume_percent(channels: &[u32]) -> f64 {
@@ -100,6 +122,8 @@ pub trait Backend: Send {
         operation: &str,
     ) -> Result<(), String>;
     fn set_stream(&mut self, stream: &Stream, operation: &str) -> Result<(), String>;
+    fn set_profile(&mut self, card: &str, profile: &str) -> Result<(), String>;
+    fn set_port(&mut self, direction: Direction, device: &str, port: &str) -> Result<(), String>;
 }
 fn invalid(s: &str) -> String {
     format!("InvalidArgument:{s}")
@@ -146,6 +170,11 @@ impl<B: Backend> Sound<B> {
             return self.refresh();
         }
         self.refresh()?;
+        match id {
+            "sound.pipewire-profile" => return self.write_profile(text),
+            "sound.pipewire-port" => return self.write_port(text),
+            _ => {}
+        }
         let stream_change = id.starts_with("sound.stream-");
         let actual = self
             .actual
@@ -406,6 +435,37 @@ mod tests {
             }
             Ok(())
         }
+        fn set_profile(&mut self, card: &str, profile: &str) -> Result<(), String> {
+            *self.writes.lock().unwrap() += 1;
+            if !*self.ignore.lock().unwrap() {
+                let mut state = self.state.lock().unwrap();
+                state
+                    .cards
+                    .iter_mut()
+                    .find(|c| c.name == card)
+                    .unwrap()
+                    .active_profile = Some(profile.into());
+            }
+            Ok(())
+        }
+        fn set_port(
+            &mut self,
+            direction: Direction,
+            device: &str,
+            port: &str,
+        ) -> Result<(), String> {
+            *self.writes.lock().unwrap() += 1;
+            if !*self.ignore.lock().unwrap() {
+                let mut state = self.state.lock().unwrap();
+                state
+                    .devices
+                    .iter_mut()
+                    .find(|d| d.name == device && d.direction == direction)
+                    .unwrap()
+                    .active_port = Some(port.into());
+            }
+            Ok(())
+        }
     }
 
     fn snapshot() -> Snapshot {
@@ -418,6 +478,7 @@ mod tests {
                     index: 1,
                     description: "Speakers".into(),
                     direction: Direction::Output,
+                    kind: DeviceKind::Speaker,
                     preferences: DevicePrefs {
                         channels: vec![65536, 32768],
                         muted: false,
@@ -425,12 +486,19 @@ mod tests {
                     rate: 48000,
                     channels: 2,
                     state: "Running".into(),
+                    active_port: Some("speaker".into()),
+                    ports: vec![
+                        route("speaker", RouteAvailability::Available),
+                        route("headphones", RouteAvailability::Unknown),
+                        route("hdmi", RouteAvailability::Unavailable),
+                    ],
                 },
                 Device {
                     name: "microphone".into(),
                     index: 2,
                     description: "Microphone".into(),
                     direction: Direction::Input,
+                    kind: DeviceKind::Unknown,
                     preferences: DevicePrefs {
                         channels: vec![65536],
                         muted: false,
@@ -438,8 +506,20 @@ mod tests {
                     rate: 48000,
                     channels: 1,
                     state: "Idle".into(),
+                    active_port: None,
+                    ports: vec![],
                 },
             ],
+            cards: vec![Card {
+                name: "card0".into(),
+                description: "Test card".into(),
+                active_profile: Some("duplex".into()),
+                profiles: vec![
+                    route("duplex", RouteAvailability::Available),
+                    route("off", RouteAvailability::Available),
+                    route("surround", RouteAvailability::Unavailable),
+                ],
+            }],
             streams: vec![Stream {
                 index: 3,
                 client: Some(4),
@@ -455,6 +535,67 @@ mod tests {
                 volume_writable: true,
             }],
         }
+    }
+    fn route(name: &str, availability: RouteAvailability) -> RouteChoice {
+        RouteChoice {
+            name: name.into(),
+            description: name.into(),
+            availability,
+        }
+    }
+
+    #[test]
+    fn routing_checks_scoped_availability_and_observed_state() {
+        let backend = fake();
+        let mut sound = Sound::new(backend.clone());
+        for (id, request) in [
+            (
+                "sound.pipewire-profile",
+                r#"{"card":"missing","profile":"duplex"}"#,
+            ),
+            (
+                "sound.pipewire-profile",
+                r#"{"card":"card0","profile":"surround"}"#,
+            ),
+            (
+                "sound.pipewire-profile",
+                r#"{"card":"card0","profile":"off","index":0}"#,
+            ),
+            (
+                "sound.pipewire-port",
+                r#"{"direction":"input","name":"speakers","port":"headphones"}"#,
+            ),
+            (
+                "sound.pipewire-port",
+                r#"{"direction":"output","name":"speakers","port":"hdmi"}"#,
+            ),
+        ] {
+            assert!(sound.set(id, request).is_err(), "{request}");
+        }
+        assert_eq!(*backend.writes.lock().unwrap(), 0);
+
+        let port = r#"{"direction":"output","name":"speakers","port":"headphones"}"#;
+        *backend.ignore.lock().unwrap() = true;
+        assert!(
+            sound
+                .set("sound.pipewire-port", port)
+                .unwrap_err()
+                .contains("readback")
+        );
+        *backend.ignore.lock().unwrap() = false;
+        let readback = sound.set("sound.pipewire-port", port).unwrap();
+        assert_eq!(
+            readback["system"]["devices"][0]["active_port"],
+            "headphones"
+        );
+        let readback = sound
+            .set(
+                "sound.pipewire-profile",
+                r#"{"card":"card0","profile":"off"}"#,
+            )
+            .unwrap();
+        assert_eq!(readback["system"]["cards"][0]["active_profile"], "off");
+        assert!(readback["error"].is_null());
     }
     fn fake() -> Fake {
         Fake {

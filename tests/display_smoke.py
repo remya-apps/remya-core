@@ -5,98 +5,50 @@ Runs a nested compositor with headless outputs, a private session bus, and isola
 XDG roots, so the user's displays and configuration are never touched. A small
 nested window appears for the duration of the test.
 
-    python test/display_smoke.py [path/to/remyad]
+    python tests/display_smoke.py [path/to/remyad]
 """
+from contextlib import ExitStack
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
-import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+import _smoke
+
+ROOT = _smoke.ROOT
 SERVICE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "target/debug/remyad"
-DEST = ("--session", "--dest", "top.remya.Core1", "--object-path", "/top/remya/Core1")
-METHOD = "top.remya.Core1."
 SCALE, TRANSFORM, LAYOUT = "display.12e2ed4d", "display.9843ad76", "display.7cb5dc06"
 POSITION, RESERVED = "display.position", "display.reserved-area"
 
-
-def run(*args, env=None, check=True):
-    return subprocess.run(args, env=env, check=check, capture_output=True, text=True, timeout=30)
+MAIN = (
+    'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })\n'
+    'hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true } })\n'
+    'require("monitors")\n'
+)
 
 
 def main():
-    home = Path(tempfile.mkdtemp(prefix="remya-display-smoke-"))
-    config = home / "config"
-    hypr = config / "hypr"
-    hypr.mkdir(parents=True)
-    (hypr / "monitors.lua").write_text('-- user comment\nhl.monitor({ output = "ABSENT-1", scale = 2 })\n')
-    (hypr / "hyprland.lua").write_text(
-        'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })\n'
-        'hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true } })\n'
-        'require("monitors")\n'
-    )
-    before = {i["instance"] for i in json.loads(run("hyprctl", "-j", "instances").stdout)}
-    compositor = subprocess.Popen(
-        ["Hyprland", "--config", str(hypr / "hyprland.lua")],
-        cwd=hypr, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        env={**os.environ, "XDG_CONFIG_HOME": str(config)},
-    )
-    bus = service = None
-    try:
-        instance = None
-        for _ in range(100):
-            time.sleep(0.1)
-            live = {i["instance"] for i in json.loads(run("hyprctl", "-j", "instances").stdout)}
-            if new := live - before:
-                instance = new.pop()
-                break
-        assert instance, "nested Hyprland did not start"
-        time.sleep(1)
-
-        def hypr_ctl(*args):
-            return run("hyprctl", "-i", instance, *args).stdout
-
+    extra = {"monitors.lua": '-- user comment\nhl.monitor({ output = "ABSENT-1", scale = 2 })\n'}
+    with ExitStack() as stack:
+        home, config, hypr, _, env, hypr_ctl = stack.enter_context(
+            _smoke.nested_hyprland("remya-display-smoke-", MAIN, extra_files=extra)
+        )
         def monitors():
             return {m["name"]: m for m in json.loads(hypr_ctl("-j", "monitors", "all"))}
 
         hypr_ctl("output", "create", "headless", "SMOKE-1")
         hypr_ctl("output", "create", "headless", "SMOKE-2")
-        time.sleep(1)
-        assert {"SMOKE-1", "SMOKE-2"} <= set(monitors())
+        _smoke.wait_until(lambda: {"SMOKE-1", "SMOKE-2"} <= set(monitors()), "headless outputs", timeout=5)
 
-        bus = subprocess.Popen(
-            ["dbus-daemon", "--session", "--print-address", "--nofork"],
-            stdout=subprocess.PIPE, text=True,
+        service = stack.enter_context(
+            _smoke.managed_process([str(SERVICE)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         )
-        address = bus.stdout.readline().strip()
-        env = {
-            **os.environ,
-            "DBUS_SESSION_BUS_ADDRESS": address,
-            "HYPRLAND_INSTANCE_SIGNATURE": instance,
-            "XDG_CONFIG_HOME": str(config),
-            "HOME": str(home),
-            "GSETTINGS_BACKEND": "keyfile",
-        }
-        service = subprocess.Popen([str(SERVICE)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
 
         def call(method, *args, ok=True):
-            result = run("gdbus", "call", *DEST, "--method", METHOD + method, *args, env=env, check=False)
-            if result.returncode:
-                assert not ok, f"{method} {args}: {result.stderr}"
-                return result.stderr
-            assert ok, f"{method} {args} should have failed: {result.stdout}"
-            # gdbus prints a GVariant string tuple; values here contain no quotes of that kind.
-            text = result.stdout.strip()[2:-3]
-            return json.loads(text.encode().decode("unicode_escape"))
+            return _smoke.gdbus_call(method, *args, ok=ok, env=env)
 
-        for _ in range(100):
-            time.sleep(0.1)
-            if run("gdbus", "call", *DEST, "--method", METHOD + "Get", "about", env=env, check=False).returncode == 0:
-                break
+        _smoke.wait_service_ready(env=env, process=service)
 
         def state():
             return call("Get", "display")
@@ -144,8 +96,7 @@ def main():
         assert "transform" not in rules.read_text()
         call("Set", TRANSFORM, request("SMOKE-2", "3", 2))
         assert monitors()["SMOKE-2"]["transform"] == 3
-        time.sleep(4)
-        assert monitors()["SMOKE-2"]["transform"] == 0, "pending change did not expire"
+        _smoke.wait_until(lambda: monitors()["SMOKE-2"]["transform"] == 0, "pending change expiry", timeout=6)
         assert state()["pending"] is None
         assert "transform" not in rules.read_text()
 
@@ -153,14 +104,17 @@ def main():
         call("Set", POSITION, request("SMOKE-2", "5000x300"))
         call("Set", RESERVED, request("SMOKE-2", "1 2 3 4"))
         assert (monitors()["SMOKE-2"]["x"], monitors()["SMOKE-2"]["y"]) == (5000, 300)
-        checked = run("Hyprland", "--verify-config", "--config", str(hypr / "hyprland.lua"), check=False,
-                      env={**os.environ, "XDG_CONFIG_HOME": str(config)})
+        checked = _smoke.run("Hyprland", "--verify-config", "--config", str(hypr / "hyprland.lua"), check=False,
+                             env={**os.environ, "XDG_CONFIG_HOME": str(config)})
         assert "error" not in checked.stdout.lower().replace("no errors", ""), checked.stdout
         hypr_ctl("eval", 'hl.monitor({output="SMOKE-2",position="6000x0"})')
-        time.sleep(0.5)
+        _smoke.wait_until(lambda: (monitors()["SMOKE-2"]["x"], monitors()["SMOKE-2"]["y"]) == (6000, 0), "eval position")
         hypr_ctl("reload")
-        time.sleep(1.5)
-        assert (monitors()["SMOKE-2"]["x"], monitors()["SMOKE-2"]["y"]) == (5000, 300), "rule did not survive reload"
+        _smoke.wait_until(
+            lambda: (monitors()["SMOKE-2"]["x"], monitors()["SMOKE-2"]["y"]) == (5000, 300),
+            "rule surviving reload",
+            timeout=5,
+        )
         assert abs(monitors()["SMOKE-1"]["scale"] - float(wanted)) < 0.01
         assert not state()["conflict"]
 
@@ -192,23 +146,22 @@ def main():
         assert "not an ICC profile" in call("Set", "display.icc", request("SMOKE-1", str(icc)), ok=False)
         assert str(icc) not in rules.read_text(), "a rejected ICC profile was persisted"
         hypr_ctl("reload")
-        time.sleep(1.5)
-        assert monitors()["SMOKE-1"]["sdrBrightness"] == 1.2
+        _smoke.wait_until(lambda: monitors()["SMOKE-1"]["sdrBrightness"] == 1.2, "sdrBrightness after reload", timeout=5)
         assert not state()["conflict"]
 
         # An external change is a conflict; both choices resolve it.
         hypr_ctl("eval", 'hl.monitor({output="SMOKE-2",transform=2})')
-        time.sleep(0.5)
+        _smoke.wait_until(lambda: monitors()["SMOKE-2"]["transform"] == 2, "external transform=2")
         data = state()
         assert data["conflict"] and output("SMOKE-2", data)["conflict_fields"] == ["transform"]
         call("Resolve", "display", "settings")
         assert monitors()["SMOKE-2"]["transform"] == 0 and not state()["conflict"]
         hypr_ctl("eval", 'hl.monitor({output="SMOKE-2",transform=2})')
-        time.sleep(0.5)
+        _smoke.wait_until(lambda: monitors()["SMOKE-2"]["transform"] == 2, "external transform=2")
         call("Resolve", "display", "system")
         assert monitors()["SMOKE-2"]["transform"] == 2 and not state()["conflict"]
         hypr_ctl("eval", 'hl.monitor({output="SMOKE-2",transform=0})')
-        time.sleep(0.5)
+        _smoke.wait_until(lambda: monitors()["SMOKE-2"]["transform"] == 0, "external transform=0")
         call("Resolve", "display", "system")
 
         # Mirroring and disabling, with the last display protected.
@@ -231,7 +184,6 @@ def main():
         assert value["availability"] == "available" and "SMOKE-1" in value["value"]
         for bad in (request("SMOKE-1", "x"), "not json", request("NOPE", "1")):
             assert "InvalidArgument" in call("Set", TRANSFORM, bad, ok=False)
-        assert "Unavailable" in call("Set", "night-light.50840111", "Set hours", ok=False)
         assert call("Get", "configuration")["display"]["conflict"] is False
 
         # Malformed user files block writes without being replaced.
@@ -247,14 +199,6 @@ def main():
 
         call("Quit")
         print("display smoke test passed")
-    finally:
-        for process in (service, bus):
-            if process:
-                process.terminate()
-                process.wait(timeout=10)
-        compositor.terminate()
-        compositor.wait(timeout=10)
-        shutil.rmtree(home, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dbus/dbus.dart';
 
@@ -9,7 +10,7 @@ const settingsBusName = 'top.remya.Core1';
 const settingsInterface = 'top.remya.Core1';
 const settingsObjectPath = '/top/remya/Core1';
 
-/// Method arity is shared by CLI validation, clients, and server introspection.
+/// Arity for the Core1 methods taking only string arguments.
 const settingsMethods = {
   'Get': 1,
   'GoogleTasks': 1,
@@ -17,6 +18,7 @@ const settingsMethods = {
   'Manage': 1,
   'Set': 2,
   'Replace': 3,
+  'PreviewThemeBackup': 1,
   'OpenApp': 2,
   'List': 1,
   'Search': 1,
@@ -86,6 +88,40 @@ class SettingsClient {
         );
     return jsonDecode(reply.returnValues.single.asString())
         as Map<String, dynamic>;
+  }
+
+  /// Reads or deletes a credential on a selected FIDO2 security key.
+  Future<Map<String, dynamic>> passkeyCredentials({
+    required String device,
+    required String pin,
+    String? deleteCredential,
+  }) async {
+    final bytes = utf8.encode(pin);
+    if (pin.runes.length < 4 || bytes.length > 63 || bytes.contains(0)) {
+      bytes.fillRange(0, bytes.length, 0);
+      throw ArgumentError(
+        'Enter at least four PIN characters, up to 63 UTF-8 bytes.',
+      );
+    }
+    final pipe = Pipe.createSync();
+    try {
+      pipe.write.add(bytes);
+      await pipe.write.close();
+      final reply = await _object
+          .callMethod(settingsInterface, 'PasskeyCredentials', [
+            // Keep the handle at an aligned offset for Dart's D-Bus encoder.
+            DBusUnixFd(ResourceHandle.fromReadPipe(pipe.read)),
+            DBusString(deleteCredential == null ? 'list' : 'delete'),
+            DBusString(device),
+            DBusString(deleteCredential ?? ''),
+          ], replySignature: DBusSignature('s'))
+          .timeout(const Duration(seconds: 55));
+      return jsonDecode(reply.returnValues.single.asString())
+          as Map<String, dynamic>;
+    } finally {
+      bytes.fillRange(0, bytes.length, 0);
+      await pipe.read.listen(null).cancel();
+    }
   }
 
   /// Opt a feature into persistence after reading its current system snapshot.

@@ -1,6 +1,6 @@
 """CLI/D-Bus Sound parity on private buses/audio; never touches desktop audio.
 
-Usage: python test/sound_smoke.py [debug|release]
+Usage: python tests/sound_smoke.py [debug|release]
 Requires a compiled Rust service and the standalone release CLI.
 """
 import ast
@@ -13,9 +13,12 @@ import sys
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
-BUS = 'top.remya.Core1'
-API = 'top.remya.Core1'
+import _smoke
+
+ROOT = _smoke.ROOT
+BUS = _smoke.BUS
+API = _smoke.INTERFACE
+TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target')).resolve()
 
 
 def run(*args, ok=True):
@@ -25,31 +28,19 @@ def run(*args, ok=True):
 
 
 def dbus(method, *args):
-    result = run('gdbus', 'call', '--session', '--dest', BUS,
-                 '--object-path', '/top/remya/Core1', '--method', f'{API}.{method}', *args)
-    return json.loads(ast.literal_eval(result)[0])
+    return _smoke.gdbus_call(method, *args, timeout=40)
 
 
 def check(profile, cli):
     runtime = Path(os.environ['XDG_RUNTIME_DIR'])
     with ExitStack() as processes:
         def start(*args, stdout=subprocess.DEVNULL):
-            child = subprocess.Popen(args, stdout=stdout, stderr=subprocess.DEVNULL)
-            def stop():
-                child.terminate()
-                try:
-                    child.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
-            processes.callback(stop)
-            return child
+            return processes.enter_context(
+                _smoke.managed_process(args, timeout=5, stdout=stdout, stderr=subprocess.DEVNULL)
+            )
 
         def wait(predicate):
-            deadline = time.monotonic() + 10
-            while not predicate():
-                assert time.monotonic() < deadline, 'Private test service did not become ready'
-                time.sleep(0.05)
+            _smoke.wait_until(predicate, 'Private test service did not become ready', timeout=10.0, interval=0.05)
 
         start('pipewire')
         wait(lambda: (runtime / 'pipewire-0').exists())
@@ -60,7 +51,12 @@ def check(profile, cli):
         time.sleep(0.2)
         for name in ('remya_api_a', 'remya_api_b'):
             run('pactl', 'load-module', 'module-null-sink', f'sink_name={name}')
-        service = start(str(ROOT / f'target/{profile}/remyad'))
+        for name in ('remya_api_mic_a', 'remya_api_mic_b'):
+            run('pw-cli', 'create-node', 'adapter', '{ factory.name=support.null-audio-sink '
+                f'node.name={name} media.class=Audio/Source/Virtual '
+                'object.linger=true audio.position=[ MONO ] }')
+        wait(lambda: 'remya_api_mic_b' in run('pactl', 'list', 'short', 'sources'))
+        service = start(str(TARGET / profile / 'remyad'))
         def ready():
             try:
                 return dbus('Get', 'sound')['available']
@@ -68,8 +64,7 @@ def check(profile, cli):
                 return False
         wait(ready)
         def command(*args, ok=True):
-            output = run(cli, *args, ok=ok)
-            return json.loads(output) if ok else output
+            return _smoke.cli_call(cli, *args, ok=ok, timeout=40)
         initial = command('get', 'sound')
         assert initial == dbus('Get', 'sound')
         assert initial['available'], initial
@@ -78,6 +73,18 @@ def check(profile, cli):
         assert command('get', 'sound.devices')['id'] == 'sound.devices'
         assert 'ReadOnly' in command('set', 'sound.devices', '{}', ok=False)
         assert 'InvalidArgument' in command('set', 'sound.output-volume', '{"percent":151}', ok=False)
+        assert initial['system']['cards'] == []
+        assert all(not d['ports'] and d['active_port'] is None for d in initial['system']['devices'])
+        for setting, body in (
+            ('sound.pipewire-profile', {'card': 'missing-card', 'profile': 'off'}),
+            ('sound.pipewire-port', {'direction': 'output', 'name': 'remya_api_a', 'port': 'missing-port'}),
+        ):
+            assert command('get', setting) == dbus('Get', setting)
+            request = json.dumps(body)
+            assert 'InvalidArgument' in command('set', setting, request, ok=False)
+            error = run('gdbus', 'call', '--session', '--dest', BUS, '--object-path', '/top/remya/Core1',
+                        '--method', f'{API}.Set', setting, request, ok=False)
+            assert 'InvalidArgument' in error
         signals = processes.enter_context(tempfile.TemporaryFile(mode='w+t'))
         start('gdbus', 'monitor', '--session', '--dest', BUS,
               '--object-path', '/top/remya/Core1', stdout=signals)
@@ -86,17 +93,17 @@ def check(profile, cli):
             ('Set', 'sound.output-device', {'name': 'remya_api_b'}),
             ('Set', 'sound.output-volume', {'percent': 43}),
             ('Set', 'sound.output-muted', {'muted': True}),
-            ('Set', 'sound.input-device', {'name': 'remya_api_b.monitor'}),
+            ('Set', 'sound.input-device', {'name': 'remya_api_mic_b'}),
             ('Set', 'sound.input-muted', {'muted': True}),
         ):
             expected = dbus(method, setting, json.dumps(body))
             assert command('get', 'sound') == expected
         run('pactl', 'set-sink-mute', 'remya_api_b', '0')
         run('pactl', 'set-sink-volume', 'remya_api_b', '27%')
-        run('pactl', 'set-source-mute', 'remya_api_b.monitor', '0')
-        run('pactl', 'set-source-volume', 'remya_api_b.monitor', '31%')
+        run('pactl', 'set-source-mute', 'remya_api_mic_b', '0')
+        run('pactl', 'set-source-volume', 'remya_api_mic_b', '31%')
         run('pactl', 'set-default-sink', 'remya_api_a')
-        run('pactl', 'set-default-source', 'remya_api_a.monitor')
+        run('pactl', 'set-default-source', 'remya_api_mic_a')
 
         def external_signal():
             # Read without moving the monitor process's shared file offset.
@@ -121,8 +128,8 @@ def check(profile, cli):
         live = command('get', 'sound')
         assert live == dbus('Get', 'sound') and live['error'] is None, live
         assert live['system']['default_output'] == 'remya_api_a'
-        assert live['system']['default_input'] == 'remya_api_a.monitor'
-        for name, expected in [('remya_api_b', 27), ('remya_api_b.monitor', 31)]:
+        assert live['system']['default_input'] == 'remya_api_mic_a'
+        for name, expected in [('remya_api_b', 27), ('remya_api_mic_b', 31)]:
             device = next(d for d in live['system']['devices'] if d['name'] == name)
             assert not device['preferences']['muted'], device
             assert abs(max(device['preferences']['channels']) * 100 / 65536 - expected) < 0.01
@@ -137,7 +144,7 @@ def check(profile, cli):
         # Restart only the private Settings service, retaining the live audio server.
         service.terminate()
         service.wait(timeout=5)
-        start(str(ROOT / f'target/{profile}/remyad'))
+        start(str(TARGET / profile / 'remyad'))
         wait(ready)
         assert command('get', 'sound')['system'] == live['system']
         assert not config.exists(), config
@@ -153,17 +160,13 @@ def main():
         return
     profile = sys.argv[1] if len(sys.argv) > 1 else 'debug'
     assert profile in ('debug', 'release')
-    cli = ROOT / 'target/release/remya'
+    cli = TARGET / 'release/remya'
     assert cli.exists(), 'Compile target/release/remya first'
     with tempfile.TemporaryDirectory(prefix='remya-sound-api-') as tmp:
-        root = Path(tmp)
-        env = os.environ.copy()
-        env.update(HOME=tmp, XDG_CONFIG_HOME=f'{tmp}/config', XDG_DATA_HOME=f'{tmp}/data',
-                   XDG_STATE_HOME=f'{tmp}/state', XDG_CACHE_HOME=f'{tmp}/cache',
-                   XDG_RUNTIME_DIR=tmp, PIPEWIRE_RUNTIME_DIR=tmp, PIPEWIRE_REMOTE='pipewire-0',
-                   PULSE_RUNTIME_PATH=f'{tmp}/pulse', PULSE_SERVER=f'unix:{tmp}/pulse/native',
-                   GSETTINGS_BACKEND='keyfile', HYPRLAND_INSTANCE_SIGNATURE='',
-                   DBUS_SYSTEM_BUS_ADDRESS=f'unix:path={tmp}/no-system-bus')
+        env = _smoke.isolated_env(
+            tmp, extra={'XDG_RUNTIME_DIR': tmp, 'PIPEWIRE_RUNTIME_DIR': tmp, 'PIPEWIRE_REMOTE': 'pipewire-0',
+                        'PULSE_RUNTIME_PATH': f'{tmp}/pulse', 'PULSE_SERVER': f'unix:{tmp}/pulse/native',
+                        'HYPRLAND_INSTANCE_SIGNATURE': '', 'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={tmp}/no-system-bus'})
         subprocess.run(['dbus-run-session', '--', sys.executable, __file__, '--inside', profile,
                         str(cli)], env=env, cwd=ROOT, check=True, timeout=90)
 
