@@ -6,7 +6,7 @@ const settingsMenuItemHeight = 48.0;
 
 /// Solid MD3E button style shared by settings buttons, segments and dropdowns.
 ButtonStyle settingsSolidStyle(
-  ColorScheme colors, {
+  ThemeData theme, {
   required Color background,
   required Color disabledBackground,
   required Color foreground,
@@ -14,43 +14,55 @@ ButtonStyle settingsSolidStyle(
   required EdgeInsetsGeometry padding,
   required BorderRadiusGeometry radius,
   BorderRadiusGeometry? pressedRadius,
-}) => ButtonStyle(
-  backgroundColor: .resolveWith(
-    (states) =>
-        states.contains(WidgetState.disabled) ? disabledBackground : background,
-  ),
-  foregroundColor: .resolveWith(
-    (states) => states.contains(WidgetState.disabled)
-        ? colors.onSurface.withValues(alpha: .38)
-        : foreground,
-  ),
-  overlayColor: .resolveWith((states) {
-    if (states.contains(WidgetState.pressed) ||
-        states.contains(WidgetState.focused)) {
-      return foreground.withValues(alpha: .12);
-    }
-    return states.contains(WidgetState.hovered)
-        ? foreground.withValues(alpha: .08)
-        : null;
-  }),
-  side: .resolveWith(
-    (states) => states.contains(WidgetState.focused)
-        ? BorderSide(color: foreground)
-        : null,
-  ),
-  shape: .resolveWith(
-    (states) => RoundedRectangleBorder(
-      borderRadius: states.contains(WidgetState.pressed)
-          ? pressedRadius ?? radius
-          : radius,
+}) {
+  final colors = theme.colorScheme;
+  // An explicit text style replaces the theme's, so carry its font over.
+  final font = theme.textTheme.labelLarge;
+  return ButtonStyle(
+    backgroundColor: .resolveWith(
+      (states) => states.contains(WidgetState.disabled)
+          ? disabledBackground
+          : background,
     ),
-  ),
-  padding: .all(padding),
-  minimumSize: .all(Size(0, height)),
-  tapTargetSize: .shrinkWrap,
-  visualDensity: .standard,
-  splashFactory: NoSplash.splashFactory,
-  textStyle: const WidgetStatePropertyAll(
-    TextStyle(fontSize: 14, fontWeight: .w500, letterSpacing: 0),
-  ),
-);
+    foregroundColor: .resolveWith(
+      (states) => states.contains(WidgetState.disabled)
+          ? colors.onSurface.withValues(alpha: .38)
+          : foreground,
+    ),
+    overlayColor: .resolveWith((states) {
+      if (states.contains(WidgetState.pressed) ||
+          states.contains(WidgetState.focused)) {
+        return foreground.withValues(alpha: .12);
+      }
+      return states.contains(WidgetState.hovered)
+          ? foreground.withValues(alpha: .08)
+          : null;
+    }),
+    side: .resolveWith(
+      (states) => states.contains(WidgetState.focused)
+          ? BorderSide(color: foreground)
+          : null,
+    ),
+    shape: .resolveWith(
+      (states) => RoundedRectangleBorder(
+        borderRadius: states.contains(WidgetState.pressed)
+            ? pressedRadius ?? radius
+            : radius,
+      ),
+    ),
+    padding: .all(padding),
+    minimumSize: .all(Size(0, height)),
+    tapTargetSize: .shrinkWrap,
+    visualDensity: .standard,
+    splashFactory: NoSplash.splashFactory,
+    textStyle: WidgetStatePropertyAll(
+      TextStyle(
+        fontFamily: font?.fontFamily,
+        fontFamilyFallback: font?.fontFamilyFallback,
+        fontSize: 14,
+        fontWeight: .w500,
+        letterSpacing: 0,
+      ),
+    ),
+  );
+}
