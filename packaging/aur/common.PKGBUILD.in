@@ -3,7 +3,7 @@ _upstream_ver=@UPSTREAM_VER@
 pkgver=@PKGVER@
 pkgrel=1
 arch=('x86_64')
-url="https://github.com/remyhuang03/remya-core"
+url="https://github.com/remya-apps/remya-core"
 license=('LicenseRef-PolyForm-Noncommercial-1.0.0')
 depends=(
   'networkmanager'
