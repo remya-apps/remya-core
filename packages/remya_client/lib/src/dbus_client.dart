@@ -15,6 +15,7 @@ const settingsMethods = {
   'Get': 1,
   'GoogleTasks': 1,
   'GoogleCalendar': 1,
+  'Highlight': 1,
   'Manage': 1,
   'Set': 2,
   'Replace': 3,

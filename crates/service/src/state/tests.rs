@@ -203,3 +203,76 @@ fn child_reaper_reaps_short_lived_processes_and_bounds_concurrency() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
+
+#[test]
+fn code_themes_publish_status_and_highlight_with_the_slot_theme() {
+    let root = tempfile::tempdir().unwrap();
+    let state = Mutex::new(State::new(Roots::detect(Some(root.path().into())).unwrap()));
+    let requests = state.lock().unwrap().requests.clone();
+    let call = |method: &str, args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).into()).collect();
+        requests.execute(&state, method, &args).unwrap()
+    };
+    let value = call("Get", &["code-theme"]).unwrap();
+    assert_eq!(
+        value["code-theme"],
+        json!({"light": "one-light", "dark": "one-dark-pro"})
+    );
+    assert_eq!(value["status"]["dark"], json!({"state": "ready"}));
+    assert_eq!(value["themes"].as_array().unwrap().len(), 8);
+    assert_eq!(
+        value["themes"][0],
+        json!({"id": "catppuccin-latte", "name": "Catppuccin Latte", "variant": "light"})
+    );
+    assert_eq!(
+        call("Get", &["code-theme.dark"]).unwrap()["value"],
+        "one-dark-pro"
+    );
+    for bad in ["http://example.com/t.json", "nord", "https://e.com/a b"] {
+        let error = call("Set", &["code-theme.dark", bad]).unwrap_err();
+        assert!(error.starts_with("InvalidArgument:"), "{error}");
+    }
+
+    let fish = json!({"text": "function greet\n    echo hi\nend", "path": "x.fish", "dark": true});
+    let dark = call("Highlight", &[&fish.to_string()]).unwrap();
+    assert_eq!(dark["language"], "Fish");
+    assert_eq!(dark["theme"]["name"], "One Dark Pro");
+    let light = json!({"text": fish["text"], "path": "x.fish"});
+    assert_eq!(
+        call("Highlight", &[&light.to_string()]).unwrap()["theme"]["name"],
+        "One Light"
+    );
+    assert!(!root.path().join("config/shared/code-theme.toml").exists());
+    assert!(!root.path().join("config/data/code-themes").exists());
+    let saved = call("Set", &["code-theme.dark", "material"]).unwrap();
+    assert_eq!(saved["code-theme"]["dark"], "material");
+    let plain = call("Highlight", &[&fish.to_string()]).unwrap();
+    assert_eq!(plain["language"], "Fish");
+    assert_eq!(plain["theme"], Value::Null);
+
+    // A saved URL theme: the TOML names it and the store holds its file.
+    let url = "https://example.com/dark.json";
+    remya_code_highlight::Store::new(root.path().join("config/data/code-themes"), remya_display::atomic_write)
+        .save(url, br##"{"name":"Dark","colors":{"editor.foreground":"#eeeeee","editor.background":"#111111"}}"##)
+        .unwrap();
+    fs::write(
+        root.path().join("config/shared/code-theme.toml"),
+        format!("version = 1\n[code-theme]\ndark = \"{url}\"\n"),
+    )
+    .unwrap();
+    let value = call("Get", &["code-theme"]).unwrap();
+    assert_eq!(value["code-theme"]["dark"], url);
+    assert_eq!(value["status"]["dark"]["state"], "ready");
+    let themed = call("Highlight", &[&fish.to_string()]).unwrap();
+    assert_eq!(themed["theme"]["background"], "#111111ff");
+    assert_eq!(themed["styles"][0]["fg"], "#eeeeeeff");
+    assert_eq!(
+        call("Highlight", &[&light.to_string()]).unwrap()["theme"]["name"],
+        "One Light"
+    );
+    assert!(
+        call("Highlight", &["{}"])
+            .unwrap_err()
+            .starts_with("InvalidArgument:")
+    );
+}

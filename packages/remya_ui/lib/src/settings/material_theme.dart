@@ -9,6 +9,7 @@ import 'choices.dart';
 import 'navigation.dart';
 import 'scaffold.dart';
 import 'surfaces.dart';
+import 'code_theme_settings.dart';
 import 'typography_settings.dart';
 
 const remyaMaterialThemePageId = 'material-theme';
@@ -251,6 +252,7 @@ class _RemyaMaterialThemeSettingsState
             actionLabel: null,
           ),
         RemyaTypographySettings(client: _client),
+        RemyaCodeThemeSettings(client: _client),
       ],
     );
   }

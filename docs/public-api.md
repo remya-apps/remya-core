@@ -111,6 +111,7 @@ No command evaluates shell input. IDs are stable catalog IDs, not translated lab
 | `restart` | `Restart()` | Request a system restart through logind with interactive authorization; save work first |
 | `close` | `Close()` | Close the GUI through its native window action; keep Core resident |
 | `quit` | `Quit()` | `{"quitting":true}` before process shutdown |
+| `highlight [--path P] [--language L] [--dark] [--ansi]` | `Highlight(s request)` | Highlighted lines of standard input; see [Shared code themes](#shared-code-themes) |
 
 `Open` also accepts `home`, `about`, `licenses`, and `repository` (the fixed project URL).
 `Get("catalog")` returns page
@@ -146,6 +147,7 @@ Available system and shared preferences are writable through both interfaces; Sy
 | `typography.display-fonts` | JSON array of font families in order of preference for Remya apps; `[]` restores the default |
 | `typography.monospace-fonts` | Same, for code and fixed-width values |
 | `typography.emoji-fonts` | Same, for emoji |
+| `code-theme.light`, `code-theme.dark` | `material`, a curated theme ID, or an `https://` theme URL |
 | Display settings | See [Display](#display) |
 
 The remaining catalog controls remain queryable disabled previews. Calling `Set`
@@ -221,6 +223,7 @@ remya set backup.configuration-restore - < restore-review.json
 `Changed("theme", json)` publishes successfully committed effective themes.
 `Changed("formats", json)` publishes shared time and date formats after writes and external file changes.
 `Changed("typography", json)` publishes shared fonts the same way.
+`Changed("code-theme", json)` publishes the shared code themes the same way, with slot status.
 `Changed("date-time", json)` publishes date/time readback, conflicts, and feature errors; `watch all` includes it.
 `Changed("night-light", json)` publishes Night light state after writes, reconciliation and detected changes; `watch all` includes it.
 `Changed("display", json)` publishes display state after writes, confirmation expiry, reconciliation, and Hyprland output events; `watch all` includes it.
@@ -456,6 +459,85 @@ remya get typography
 remya set typography.display-fonts '["Noto Sans", "Noto Sans CJK SC"]'
 remya set typography.display-fonts '[]'
 ```
+
+### Shared code themes
+
+`Get code-theme` returns the syntax highlighting theme for each app theme mode
+from `shared/code-theme.toml` (version and `[code-theme]` with `light` and `dark`),
+with the same ownership, external change detection and error handling as shared
+formats:
+
+```json
+{"version":1,"code-theme":{"light":"one-light","dark":"one-dark-pro"},
+ "status":{"light":{"state":"ready"},"dark":{"state":"ready"}},
+ "themes":[{"id":"catppuccin-latte","name":"Catppuccin Latte","variant":"light"}, …]}
+```
+
+A slot is `material` (apps color semantic roles from their Material color
+scheme), a curated ID from `themes`, or an `https://` URL of at most 2048
+characters without whitespace. Core bundles the default themes, One Light for
+light mode and One Dark Pro for dark mode. They work offline from the first
+launch. `Set code-theme.<slot>` downloads any uncached theme that Core does
+not bundle before saving the choice: HTTPS only (including redirects), a 10 s limit and at most
+2 MiB. Curated files must match their pinned SHA-256. The file must parse as a
+TextMate `.tmTheme` plist or a VS Code JSONC color theme (`colors` editor
+colors, `tokenColors` with string or array `scope` and `settings.foreground`,
+`background` and `fontStyle`; `include` and `tokenColors` file references are
+rejected, `semanticTokenColors` is ignored) with a default foreground and
+background. It is then written atomically to data `code-themes/<id>.<ext>` or
+`code-themes/url-<first 16 hex digits of SHA-256(url)>.<ext>`. A failure returns
+the error and keeps the saved choice. Setting the same value again downloads a
+missing or invalid file. `status` is `ready`, `missing` or `invalid` with a
+`message`. Material and the bundled themes are always ready. Get and Highlight
+never download.
+
+Curated themes, all MIT licensed and pinned to upstream commits:
+
+| ID | Source | License |
+| --- | --- | --- |
+| `catppuccin-latte`, `catppuccin-mocha` | [catppuccin/bat](https://github.com/catppuccin/bat) tmTheme | MIT |
+| `tokyo-night` | [enkia/tokyo-night-vscode-theme](https://github.com/enkia/tokyo-night-vscode-theme) via [tm-themes](https://github.com/shikijs/textmate-grammars-themes) | MIT |
+| `dracula` | [dracula/visual-studio-code](https://github.com/dracula/visual-studio-code) via tm-themes | MIT |
+| `github-light`, `github-dark` | [primer/github-vscode-theme](https://github.com/primer/github-vscode-theme) via tm-themes | MIT |
+| `one-dark-pro` | [Binaryify/OneDark-Pro](https://github.com/Binaryify/OneDark-Pro) via tm-themes | MIT |
+| `one-light` | [akamud/vscode-theme-onelight](https://github.com/akamud/vscode-theme-onelight) via tm-themes | MIT |
+
+Syntax definitions come from the bundled `two-face` (bat) set. Their licenses
+and the bundled theme licenses are in the Rust dependency notices.
+
+`Highlight(request)` takes `{"text": string, "path"?: string, "language"?: string,
+"dark"?: bool}`. Text is limited to 64 KiB and 2000 lines. `dark` selects the
+`code-theme.dark` slot, otherwise `code-theme.light`. The syntax is chosen from
+`language` (a file extension or syntax name, case-insensitive), then the file
+name or extension of `path` (the file is never read, so `Makefile` and
+`config.fish` work), then the first line (shebangs, modelines), then the
+language detection model. Without a match the text is plain. The reply is:
+
+```json
+{"language":"Fish","confidence":null,
+ "theme":{"name":"Tokyo Night","foreground":"#a9b1d6ff","background":"#1a1b26ff","lineHighlight":null},
+ "styles":[{"fg":"#a9b1d6ff","bold":false,"italic":false,"underline":false}, …],
+ "lines":[[["function",1],[" greet",0]], …]}
+```
+
+`language` is the syntax name or `null`; `confidence` (0 to 1) is set only when
+the detection model chose it. Each line lists `[text, styleIndex]` pieces without
+the newline; adjacent pieces with the same style are merged. `styles` is
+deduplicated and `styles[0]` is the default style. Colors are `#rrggbbaa`. When
+the slot is `material` or its theme file is missing or invalid, `theme` is `null`
+and styles carry `role` instead of `fg`: `comment`, `string`, `keyword`,
+`number`, `function`, `type`, `variable`, `operator` or `punctuation`; the
+default style has no role. Invalid requests fail with `InvalidArgument`.
+
+```sh
+remya get code-theme
+remya set code-theme.dark tokyo-night
+remya set code-theme.light https://example.com/theme.json
+printf 'function greet\n    echo hi\nend\n' | remya highlight --path x.fish --dark --ansi
+```
+
+`highlight` prints the JSON reply; `--ansi` prints 24-bit terminal colors, or
+basic colors for roles.
 
 Keyboard layouts are `input` options (see
 [Mouse, touchpad and keyboard shortcuts](#mouse-touchpad-and-keyboard-shortcuts)):

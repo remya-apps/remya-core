@@ -90,6 +90,10 @@
          light/dark to supported desktop toolkits. Get/Manage/Resolve appearance
          track that independent system snapshot; Changed theme, accent and appearance
          publish updates to the corresponding state. -->
+    <!-- code-theme returns {version, code-theme:{light, dark}, status, themes}. Each slot is
+         material, a curated theme id from themes [{id, name, variant}] or an https:// URL.
+         Set code-theme.light / code-theme.dark downloads, verifies and stores the theme
+         file before saving the choice; status reports ready|missing|invalid per slot. -->
     <!-- system-information returns api_version and per-ID value/error observations;
          its 16 about.* info fields reject Set with ReadOnly. about is app metadata.
          hostname reads static/runtime/saved names and conflict state.
@@ -134,6 +138,22 @@
     <method name="Get">
       <arg type="s" direction="in"/>
       <arg type="s" direction="out"/>
+    </method>
+    <!-- Highlight returns syntax-highlighted lines for one snippet.
+         The JSON request is {text, path?, language?, dark?}: text is at most 64 KiB and
+         2000 lines; dark selects the code-theme.dark slot, otherwise code-theme.light.
+         The syntax comes from language, then path, then the first line, then the
+         detection model (confidence is set only then); none means plain text.
+         The reply is {language, confidence, theme, styles, lines}: styles[0] is the
+         default style, other styles are {fg?, role?, bold, italic, underline} and each
+         line is a list of [text, styleIndex] pieces without the newline. A ready theme
+         gives fg colors as #rrggbbaa and theme {name, foreground, background,
+         lineHighlight}; Material or a missing theme gives theme null and semantic
+         roles (comment, string, keyword, number, function, type, variable, operator,
+         punctuation) for the app's own colors. Highlight never downloads. -->
+    <method name="Highlight">
+      <arg type="s" name="request" direction="in"/>
+      <arg type="s" name="result" direction="out"/>
     </method>
     <!-- GoogleCalendar returns a read-only snapshot for the authorized account.
          The JSON envelope is {accountId,timeMin,timeMax,calendarIds?,cacheOnly?}.

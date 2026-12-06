@@ -1,9 +1,31 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:remya_client/settings_contract.dart';
+
 import '../fonts.dart';
+import 'code_highlighter.dart';
 
 TextStyle remyaPreviewMono(BuildContext context) =>
     RemyaFonts.of(context).monospace.copyWith(fontSize: 12, height: 1.5);
+
+/// The text style of one Core `Highlight` style; `material` roles take
+/// their colors from [colors].
+TextStyle remyaCodeTextStyle(CodeHighlightStyle style, ColorScheme colors) =>
+    TextStyle(
+      color: switch (style.foreground) {
+        final argb? => Color(argb),
+        null => switch (style.role) {
+          'comment' => colors.onSurfaceVariant,
+          'string' => colors.tertiary,
+          'keyword' || 'number' => colors.primary,
+          'function' || 'type' => colors.secondary,
+          _ => null,
+        },
+      },
+      fontWeight: style.bold ? .bold : null,
+      fontStyle: style.italic ? .italic : null,
+      decoration: style.underline ? TextDecoration.underline : null,
+    );
 
 class RemyaPreviewFrame extends StatelessWidget {
   const RemyaPreviewFrame({
@@ -49,6 +71,9 @@ class RemyaPreviewCode extends StatelessWidget {
     this.highlightedLine,
     this.showRemainder = true,
     this.syntaxHighlight = true,
+    this.path,
+    this.language,
+    this.brightness,
     super.key,
   });
 
@@ -58,36 +83,95 @@ class RemyaPreviewCode extends StatelessWidget {
   final bool showRemainder;
   final bool syntaxHighlight;
 
-  static final _tokens = RegExp(
-    r'''("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(#.*|//.*)|(\b(?:async|await|class|const|def|else|fn|for|from|function|if|import|let|pub|return|var|void|while)\b)|(\b\d+(?:\.\d+)?\b)''',
-  );
+  /// A file name or path; its extension picks the language.
+  final String? path;
+
+  /// A syntax name or token, such as `fish`, that overrides [path].
+  final String? language;
+
+  /// Which code theme slot to use; defaults to the ambient theme's.
+  final Brightness? brightness;
+
+  static const _shownLines = 8;
+
+  /// Enough context for the detector without sending whole files.
+  static const _sentLines = 60;
+  static const _sentChars = 16 * 1024;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final lines = text.split('\n');
-    return Column(
+    final highlight = syntaxHighlight ? _highlight(context, lines) : null;
+    final theme = highlight?.theme;
+    final code = Column(
       crossAxisAlignment: .stretch,
       spacing: 2,
       children: [
-        for (final (index, line) in lines.take(8).indexed)
-          _buildLine(context, colors, firstLine + index, line),
-        if (showRemainder && lines.length > 8)
-          Text('+${lines.length - 8} more lines'),
+        for (final (index, line) in lines.take(_shownLines).indexed)
+          _buildLine(
+            context,
+            colors,
+            firstLine + index,
+            switch (highlight?.lines) {
+              final highlighted? when index < highlighted.length => [
+                for (final (piece, style) in highlighted[index])
+                  TextSpan(
+                    text: piece,
+                    style: _style(highlight!.styles[style], colors),
+                  ),
+              ],
+              _ => [TextSpan(text: line)],
+            },
+            theme,
+          ),
+        if (showRemainder && lines.length > _shownLines)
+          Text('+${lines.length - _shownLines} more lines'),
       ],
     );
+    if (theme == null) return code;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Color(theme.background),
+        borderRadius: .circular(8),
+      ),
+      child: Padding(padding: const .all(8), child: code),
+    );
   }
+
+  CodeHighlight? _highlight(BuildContext context, List<String> lines) {
+    final controller = RemyaCodeHighlighter.maybeOf(context);
+    if (controller == null) return null;
+    var sent = lines.take(_sentLines).join('\n');
+    if (sent.length > _sentChars) {
+      final cut = sent.lastIndexOf('\n', _sentChars);
+      sent = sent.substring(0, cut > 0 ? cut : _sentChars);
+    }
+    return controller.lookup((
+      text: sent,
+      path: path,
+      language: language,
+      dark: (brightness ?? Theme.of(context).brightness) == .dark,
+    ));
+  }
+
+  static TextStyle _style(CodeHighlightStyle style, ColorScheme colors) =>
+      remyaCodeTextStyle(style, colors);
 
   Widget _buildLine(
     BuildContext context,
     ColorScheme colors,
     int lineNumber,
-    String line,
+    List<TextSpan> spans,
+    CodeHighlightTheme? theme,
   ) {
     final highlighted = highlightedLine == lineNumber;
-    final codeStyle = highlighted
-        ? remyaPreviewMono(context).copyWith(color: colors.onSecondaryContainer)
-        : remyaPreviewMono(context);
+    final foreground = theme == null ? null : Color(theme.foreground);
+    final codeStyle = remyaPreviewMono(context).copyWith(
+      color: highlighted && theme == null
+          ? colors.onSecondaryContainer
+          : foreground ?? colors.onSurface,
+    );
     final row = Row(
       crossAxisAlignment: .start,
       spacing: 10,
@@ -95,16 +179,16 @@ class RemyaPreviewCode extends StatelessWidget {
         Text(
           '$lineNumber',
           style: remyaPreviewMono(context).copyWith(
-            color: highlighted
-                ? colors.onSecondaryContainer
-                : colors.onSurfaceVariant,
+            color:
+                foreground?.withValues(alpha: 0.6) ??
+                (highlighted
+                    ? colors.onSecondaryContainer
+                    : colors.onSurfaceVariant),
           ),
         ),
         Expanded(
           child: Text.rich(
-            syntaxHighlight
-                ? TextSpan(children: _spans(line, colors))
-                : TextSpan(text: line),
+            TextSpan(children: spans),
             style: codeStyle,
             overflow: .ellipsis,
             maxLines: 1,
@@ -115,35 +199,15 @@ class RemyaPreviewCode extends StatelessWidget {
     if (!highlighted) return row;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.secondaryContainer,
+        color: switch (theme?.lineHighlight) {
+          final argb? => Color(argb),
+          _ when theme != null => foreground!.withValues(alpha: 0.12),
+          _ => colors.secondaryContainer,
+        },
         borderRadius: .circular(4),
       ),
       child: row,
     );
-  }
-
-  List<TextSpan> _spans(String line, ColorScheme colors) {
-    var start = 0;
-    final spans = <TextSpan>[];
-    for (final token in _tokens.allMatches(line)) {
-      if (start < token.start) {
-        spans.add(TextSpan(text: line.substring(start, token.start)));
-      }
-      final color = token[1] != null
-          ? colors.tertiary
-          : token[2] != null
-          ? colors.onSurfaceVariant
-          : colors.primary;
-      spans.add(
-        TextSpan(
-          text: token[0],
-          style: TextStyle(color: color),
-        ),
-      );
-      start = token.end;
-    }
-    if (start < line.length) spans.add(TextSpan(text: line.substring(start)));
-    return spans;
   }
 }
 

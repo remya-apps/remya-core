@@ -4736,6 +4736,49 @@
           ]
         },
         {
+          "title": "Code",
+          "controls": [
+            {
+              "id": "code-theme.light",
+              "title": "Light code theme",
+              "type": "choice",
+              "availability": "available",
+              "reason": "Applies to all Remy'a apps.",
+              "value": "one-light",
+              "options": [
+                "material",
+                "catppuccin-latte",
+                "catppuccin-mocha",
+                "tokyo-night",
+                "dracula",
+                "github-light",
+                "github-dark",
+                "one-dark-pro",
+                "one-light"
+              ]
+            },
+            {
+              "id": "code-theme.dark",
+              "title": "Dark code theme",
+              "type": "choice",
+              "availability": "available",
+              "reason": "Applies to all Remy'a apps.",
+              "value": "one-dark-pro",
+              "options": [
+                "material",
+                "catppuccin-latte",
+                "catppuccin-mocha",
+                "tokyo-night",
+                "dracula",
+                "github-light",
+                "github-dark",
+                "one-dark-pro",
+                "one-light"
+              ]
+            }
+          ]
+        },
+        {
           "title": "System theme",
           "controls": [
             {

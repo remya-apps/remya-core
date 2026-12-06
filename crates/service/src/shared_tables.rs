@@ -1,5 +1,6 @@
 //! Versioned shared Remya preference files with one table of strings or font lists.
 use remya_appearance::SystemThemeMode;
+use remya_code_highlight::{MATERIAL, Status, Store, catalog};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
@@ -20,6 +21,9 @@ pub const DISPLAY_FONTS: &str = "typography.display-fonts";
 pub const MONOSPACE_FONTS: &str = "typography.monospace-fonts";
 pub const EMOJI_FONTS: &str = "typography.emoji-fonts";
 
+pub const CODE_THEME_LIGHT: &str = "code-theme.light";
+pub const CODE_THEME_DARK: &str = "code-theme.dark";
+
 #[derive(Clone, Copy)]
 enum Accepts {
     Choice(&'static [&'static str]),
@@ -27,8 +31,10 @@ enum Accepts {
     Pattern,
     /// Font families in order of preference, set as a JSON array; `[]` restores the default.
     Families,
+    /// `material`, a curated code theme id or an `https://` theme URL.
+    CodeTheme,
 }
-use Accepts::{Choice, Families, Pattern};
+use Accepts::{Choice, CodeTheme, Families, Pattern};
 
 /// `(setting id, table key, default as Set accepts it, accepted values)`.
 type Field = (&'static str, &'static str, &'static str, Accepts);
@@ -128,8 +134,18 @@ pub const TYPOGRAPHY: Table = Table {
     custom: &[],
 };
 
+/// Syntax highlighting themes for light and dark app themes.
+pub const CODE_THEME: Table = Table {
+    name: "code-theme",
+    fields: &[
+        (CODE_THEME_LIGHT, "light", catalog::DEFAULT_LIGHT, CodeTheme),
+        (CODE_THEME_DARK, "dark", catalog::DEFAULT_DARK, CodeTheme),
+    ],
+    custom: &[],
+};
+
 /// Tables published under their own name, each in `<name>.toml`.
-pub const PREFERENCES: [&Table; 2] = [&FORMATS, &TYPOGRAPHY];
+pub const PREFERENCES: [&Table; 3] = [&FORMATS, &TYPOGRAPHY, &CODE_THEME];
 
 /// The change topic of a setting in [`PREFERENCES`].
 pub fn topic(id: &str) -> Option<&'static str> {
@@ -266,6 +282,8 @@ impl Table {
                 }
                 Pattern if !selected.is_empty() => check_pattern(selected)
                     .map_err(|error| format!("Invalid {name} {field}: {error}"))?,
+                CodeTheme => remya_code_highlight::validate_choice(selected)
+                    .map_err(|error| format!("Invalid {name} {field}: {error}"))?,
                 _ => {}
             }
             normalized[name][field] = json!(selected);
@@ -370,6 +388,8 @@ pub struct SharedFile {
     pub value: Value,
     /// The last refresh failure; the last valid value stays effective.
     pub error: Option<String>,
+    /// Theme files of [`CODE_THEME`], whose published value adds their status.
+    code_themes: Option<Store>,
 }
 impl SharedFile {
     pub fn theme(path: PathBuf) -> Self {
@@ -379,6 +399,7 @@ impl SharedFile {
             initial: Some(THEME.defaults()),
             value: THEME.defaults(),
             error: None,
+            code_themes: None,
         }
     }
 
@@ -389,15 +410,49 @@ impl SharedFile {
             initial: None,
             value: table.defaults(),
             error: None,
+            code_themes: None,
         }
+    }
+
+    pub fn code_theme(path: PathBuf, store: Store) -> Self {
+        Self {
+            code_themes: Some(store),
+            ..Self::new(&CODE_THEME, path)
+        }
+    }
+
+    /// The value as Get, Set and Changed publish it.
+    pub fn published(&self, mut value: Value) -> Value {
+        let Some(store) = &self.code_themes else {
+            return value;
+        };
+        for slot in ["light", "dark"] {
+            let choice = value[CODE_THEME.name][slot].as_str().unwrap_or(MATERIAL);
+            value["status"][slot] = match store.status(choice) {
+                Status::Ready => json!({"state": "ready"}),
+                Status::Missing => json!({"state": "missing"}),
+                Status::Invalid(message) => json!({"state": "invalid", "message": message}),
+            };
+        }
+        value["themes"] = catalog::THEMES
+            .iter()
+            .map(|theme| json!({"id": theme.id, "name": theme.name, "variant": theme.variant.name()}))
+            .collect();
+        value
+    }
+
+    /// The saved choice for the light or dark slot, or the last valid one.
+    pub fn code_theme_choice(&self, dark: bool) -> String {
+        let value = self.read().unwrap_or_else(|_| self.value.clone());
+        let slot = if dark { "dark" } else { "light" };
+        value[CODE_THEME.name][slot]
+            .as_str()
+            .unwrap_or(MATERIAL)
+            .to_owned()
     }
 
     pub fn name(&self) -> &'static str {
         self.table.name
-    }
-
-    pub fn owns(&self, id: &str) -> bool {
-        self.table.field(id).is_some()
     }
 
     pub fn read(&self) -> Result<Value, String> {

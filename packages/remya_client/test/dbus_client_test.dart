@@ -176,6 +176,7 @@ void main() {
           ('Get', ['theme']),
           ('GoogleTasks', ['{}']),
           ('GoogleCalendar', ['{}']),
+          ('Highlight', ['{"text":"end","dark":true}']),
           ('Manage', ['display']),
           ('Set', ['themes.material-theme-mode', 'dark']),
           ('Replace', ['remya-bar.pos', '"top"', 'rev1']),

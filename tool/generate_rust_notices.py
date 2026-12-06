@@ -55,6 +55,14 @@ for package in sorted((packages[item] for item in included if item not in backen
         # The crates.io package omits the upstream license files; these come from its release tag.
         assert package['version'] == '0.25.5'
         files.extend(sorted((root / 'tool/licenses/backhand-0.25.5').iterdir()))
+    if package['name'] == 'two-face':
+        # Embedded bat syntax definitions; full listing from the release tag's generated/ folder.
+        assert package['version'] == '0.5.3+bat-0.27.0'
+        files.append(root / 'tool/licenses/two-face-0.5.3/acknowledgements_full.md')
+    if package['name'].startswith('rten'):
+        # The rten crates.io packages omit the license files; these come from the v0.28.0 tag.
+        assert package['version'] == '0.28.0'
+        files.extend(sorted((root / 'tool/licenses/rten-96147920a58fd84057826dfd358a227c06d4447b').iterdir()))
     if package['license_file']:
         declared = directory / package['license_file']
         assert declared.is_file(), str(declared)
@@ -70,5 +78,17 @@ for package in sorted((packages[item] for item in included if item not in backen
         notices.append(f"\n{file.name}\n{text}\n")
     count += 1
 assert count > 0
+# remya_code_language embeds Google's Magika model, which is data rather than a Cargo package.
+magika = root / 'crates/code_language/model'
+notices.append(f"\n{'=' * 72}\nMagika standard_v3_3 model (google/magika f357320aa8e4fd59ea2959b6de62dc25d41f9f5f)\n"
+               "License: Apache-2.0\n\nLICENSE\n" + (magika / 'LICENSE').read_text().rstrip() + "\n")
+theme_licenses = root / 'tool/licenses/code-themes'
+for file, source in [
+    ('tm-themes', 'shikijs/textmate-grammars-themes 8f1828ebccc57930cf0adde9b35ae929584fe191'),
+    ('one-dark-pro', 'Binaryify/OneDark-Pro c2f18e25bd971c25dbbdb15df153d5fefd62b5cf'),
+    ('one-light', 'akamud/vscode-theme-onelight 5866e900db932d580e978a58db42f65cde07998b'),
+]:
+    notices.append(f"\n{'=' * 72}\nBundled code themes ({source})\n"
+                   "License: MIT\n\nLICENSE\n" + (theme_licenses / file).read_text().rstrip() + "\n")
 (root / 'assets/licenses/rust-dependencies.txt').write_text(''.join(notices).rstrip() + '\n')
 print(f"Bundled notices for {count} Rust dependencies")

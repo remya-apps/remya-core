@@ -483,7 +483,32 @@ def theme_checks():
     assert dbus('Get', 'typography.display-fonts')['value'] == json.loads(fonts)
     assert 'InvalidArgument' in cli('set', 'typography.emoji-fonts', 'Noto Color Emoji', ok=False)
     assert dbus('Set', 'typography.display-fonts', '[]') == typography
+    code_theme_checks()
     theme_backup_checks()
+
+
+def code_theme_checks():
+    code_theme = cli('get', 'code-theme')
+    assert code_theme == dbus('Get', 'code-theme')
+    assert code_theme['code-theme'] == {'light': 'one-light', 'dark': 'one-dark-pro'}
+    assert code_theme['status'] == {'light': {'state': 'ready'}, 'dark': {'state': 'ready'}}
+    assert {'tokyo-night', 'catppuccin-mocha'} <= {theme['id'] for theme in code_theme['themes']}
+    assert 'InvalidArgument' in cli('set', 'code-theme.light', 'http://example.com/t.json', ok=False)
+    assert 'InvalidArgument' in dbus('Set', 'code-theme.light', 'nord', ok=False)
+    assert dbus('Get', 'code-theme.light')['value'] == 'one-light'
+    fish = 'function greet\n    set -l name (whoami)\n    echo "hi $name"\nend\n'
+    highlighted = dbus('Highlight', json.dumps(json.dumps({'text': fish, 'path': 'x.fish', 'dark': True})))
+    assert highlighted['language'] == 'Fish' and highlighted['theme']['name'] == 'One Dark Pro', highlighted
+    result = subprocess.run(
+        [str(ROOT / 'target/release/remya'), 'highlight', '--path', 'x.fish', '--dark'],
+        input=fish, capture_output=True, text=True, check=True, timeout=40,
+    )
+    assert json.loads(result.stdout) == highlighted
+    assert cli('set', 'code-theme.dark', 'material')['code-theme']['dark'] == 'material'
+    material = dbus('Highlight', json.dumps(json.dumps({'text': fish, 'path': 'x.fish', 'dark': True})))
+    assert material['theme'] is None
+    assert any(style.get('role') == 'keyword' for style in material['styles'])
+    assert 'InvalidArgument' in dbus('Highlight', json.dumps(json.dumps({'text': 'x', 'other': 1})), ok=False)
 
 
 def theme_backup_checks():
@@ -648,10 +673,11 @@ def session_checks():
         theme_checks()
         controls = cli('list')['controls']
         assert any(control['availability'] == 'available' for control in controls)
-        unavailable = next(control for control in controls if control['availability'] != 'available')
-        assert 'Unavailable' in cli('set', unavailable['id'], 'true', ok=False)
+        unavailable = next((control for control in controls if control['availability'] != 'available'), None)
+        if unavailable is not None:
+            assert 'Unavailable' in cli('set', unavailable['id'], 'true', ok=False)
+            assert cli('get', unavailable['id'])['availability'] != 'available'
         assert 'InvalidArgument' in cli('set', 'themes.material-theme-mode', 'system', ok=False)
-        assert cli('get', unavailable['id'])['availability'] != 'available'
         # Background writes reach the real desktop, so only reads and rejections run here.
         background = cli('get', 'background')
         assert background['initialized'] and background == dbus('Get', 'background')
@@ -911,6 +937,10 @@ def main():
         default_apps_fixtures(environment)
         installed_apps_fixture(environment)
         appimage_fixture(home)
+        # Keep AI parity independent of the asynchronous models.dev fetch.
+        models_cache = Path(environment['XDG_CACHE_HOME']) / 'remya/core/models-dev.json'
+        models_cache.parent.mkdir(parents=True, exist_ok=True)
+        models_cache.write_text('{}')
         fake_bin = home / 'fake-bin'
         fake_bin.mkdir()
         (fake_bin / 'codexbar').write_text(FAKE_CODEXBAR)

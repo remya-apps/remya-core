@@ -2,7 +2,7 @@
 use crate::{
     ai, passkey_request,
     paths::Roots,
-    shared_tables::{PREFERENCES, SharedFile},
+    shared_tables::{CODE_THEME, PREFERENCES, SharedFile},
     state::State,
 };
 use remya_applications as applications;
@@ -43,6 +43,8 @@ pub struct Requests {
     pub apps: Arc<Mutex<remya_app_preferences::Store>>,
     pub software_dimming: Arc<Mutex<SoftwareDimming>>,
     kiosk: Arc<Mutex<remya_kiosk::Kiosk>>,
+    code_themes: remya_code_highlight::Store,
+    highlighter: Arc<remya_code_highlight::Highlighter>,
     catalog_prefixes: Arc<BTreeSet<String>>,
 }
 
@@ -73,6 +75,10 @@ impl Requests {
                 }
             }
         }
+        let code_themes = remya_code_highlight::Store::new(
+            roots.data.join("code-themes"),
+            remya_display::atomic_write,
+        );
         Self {
             theme: Arc::new(Mutex::new(SharedFile::theme(
                 roots.shared.join("theme.toml"),
@@ -80,7 +86,11 @@ impl Requests {
             shared: PREFERENCES
                 .map(|table| {
                     let path = roots.shared.join(format!("{}.toml", table.name));
-                    Mutex::new(SharedFile::new(table, path))
+                    Mutex::new(if table.name == CODE_THEME.name {
+                        SharedFile::code_theme(path, code_themes.clone())
+                    } else {
+                        SharedFile::new(table, path)
+                    })
                 })
                 .into(),
             background: Arc::new(Mutex::new(background)),
@@ -102,6 +112,8 @@ impl Requests {
             kiosk: Arc::new(Mutex::new(remya_kiosk::Kiosk::new(
                 roots.system.join(remya_kiosk::CONFIG_FILE),
             ))),
+            code_themes,
+            highlighter: Arc::default(),
             catalog_prefixes: Arc::new(prefixes),
         }
     }
@@ -129,14 +141,27 @@ impl Requests {
                 _ => None,
             };
         }
-        for file in self.shared.iter() {
-            let mut file = file.lock().unwrap();
+        // Check the static table first so unrelated requests never wait for a file lock.
+        for (table, file) in PREFERENCES.iter().zip(self.shared.iter()) {
+            let owns = table.field(key).is_some();
             match method {
-                "Get" if file.name() == key => return Some(file.read()),
-                "Get" if file.owns(key) => {
-                    return Some(file.setting(key, &SHARED_REASON.into()));
+                "Get" if table.name == key => {
+                    let file = file.lock().unwrap();
+                    return Some(file.read().map(|value| file.published(value)));
                 }
-                "Set" if file.owns(key) => return Some(file.set(key, &args[1])),
+                "Get" if owns => {
+                    return Some(file.lock().unwrap().setting(key, &SHARED_REASON.into()));
+                }
+                "Set" if owns => {
+                    // The theme file is stored before its choice; a failure keeps the last value.
+                    if table.name == CODE_THEME.name
+                        && let Err(error) = self.ensure_code_theme(&args[1])
+                    {
+                        return Some(Err(error));
+                    }
+                    let mut file = file.lock().unwrap();
+                    return Some(file.set(key, &args[1]).map(|value| file.published(value)));
+                }
                 _ => {}
             }
         }
@@ -150,6 +175,7 @@ impl Requests {
             });
         }
         match method {
+            "Highlight" => Some(self.highlight(key)),
             "GoogleTasks" => Some(self.google_account.tasks_request(key)),
             "GoogleCalendar" => Some(self.google_account.calendar_request(key)),
             "OpenApp" => Some(self.apps.lock().unwrap().open(key, &args[1])),
@@ -215,6 +241,35 @@ impl Requests {
             }
             _ => None,
         }
+    }
+
+    fn ensure_code_theme(&self, choice: &str) -> Result<(), String> {
+        remya_code_highlight::validate_choice(choice)
+            .map_err(|error| format!("InvalidArgument:{error}"))?;
+        self.code_themes
+            .ensure(choice)
+            .map(|_| ())
+            .map_err(|error| format!("OperationFailed:{error}"))
+    }
+
+    /// Uses the slot's saved theme file when it parses, else the app's role colors.
+    fn highlight(&self, raw: &str) -> Result<Value, String> {
+        let request = remya_code_highlight::Request::parse(raw)
+            .map_err(|error| format!("InvalidArgument:{error}"))?;
+        let index = PREFERENCES
+            .iter()
+            .position(|table| table.name == CODE_THEME.name)
+            .expect("code theme table");
+        let choice = self.shared[index]
+            .lock()
+            .unwrap()
+            .code_theme_choice(request.dark);
+        let theme = self
+            .highlighter
+            .theme_for_choice(&choice, &self.code_themes)
+            .ok()
+            .flatten();
+        self.highlighter.highlight(&request, theme.as_deref())
     }
 
     fn write_google_account(&self, id: &str, raw: &str) -> Result<Value, String> {

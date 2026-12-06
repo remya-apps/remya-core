@@ -20,7 +20,9 @@ System filenames remain `display.toml`, `night-light.toml`, `input.toml`,
 Shared files are `theme.toml` (version and `[theme]`, see
 `config/shared/theme.example.toml`), `formats.toml` (version and `[formats]`, time and
 date formats for Remya apps, created on first write), `typography.toml` (version and
-`[typography]`, font lists for Remya apps, created on first write), `accent.toml` (wallpaper accent), and `ai.toml`
+`[typography]`, font lists for Remya apps, created on first write), `code-theme.toml`
+(version and `[code-theme]`, light and dark code theme choices, created on first
+write; One Light and One Dark Pro are bundled defaults), `accent.toml` (wallpaper accent), and `ai.toml`
 (custom AI endpoints, no application-specific preference table).
 
 The [portable theme backup](public-api.md#theme-backup) is a user-selected
@@ -38,7 +40,9 @@ profile photo as `google-avatar-<account hash>.png`. The private
 `google-calendar/` subdirectory contains account-scoped Calendar snapshots
 with synchronization tokens. Google OAuth credentials and refresh tokens
 are kept separately. Imported wallpapers
-live in data `backgrounds/`. Battery history is state `power.sqlite3`, with SQLite
+live in data `backgrounds/`. Downloaded code themes live in data `code-themes/`
+as `<curated id>.<tmTheme|json>` or `url-<first 16 hex digits of SHA-256(url)>.<tmTheme|json>`;
+the directory is created on the first download. Battery history is state `power.sqlite3`, with SQLite
 WAL/SHM files beside it. Generated debug files are ignored by Git.
 Camera preview frames are process-local memory owned by the Settings GUI; the
 optional Core camera preview library writes no configuration, data or cache.

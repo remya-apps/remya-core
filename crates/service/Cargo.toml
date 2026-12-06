@@ -44,4 +44,5 @@ remya_input = { path = "../input" }
 remya_printers = { path = "../printers" }
 remya_passkeys = { path = "../passkeys" }
 remya_kiosk = { path = "../kiosk" }
+remya_code_highlight = { path = "../code_highlight" }
 udev = "0.9.3"

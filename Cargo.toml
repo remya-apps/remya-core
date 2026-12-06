@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/google_account", "crates/app_preferences", "crates/power", "crates/camera", "crates/appearance", "crates/date_time", "crates/display", "crates/service", "crates/system_information", "crates/background", "crates/fonts", "crates/default_apps", "crates/applications", "crates/network", "crates/bluetooth", "crates/sound", "crates/updates", "crates/startup", "crates/storage", "crates/input", "crates/printers", "crates/passkeys", "crates/kiosk", "crates/preview"]
+members = ["crates/google_account", "crates/app_preferences", "crates/power", "crates/camera", "crates/appearance", "crates/date_time", "crates/display", "crates/service", "crates/system_information", "crates/background", "crates/fonts", "crates/default_apps", "crates/applications", "crates/network", "crates/bluetooth", "crates/sound", "crates/updates", "crates/startup", "crates/storage", "crates/input", "crates/printers", "crates/passkeys", "crates/kiosk", "crates/preview", "crates/code_language", "crates/code_highlight"]
 resolver = "3"
 
 [workspace.package]

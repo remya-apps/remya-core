@@ -5,7 +5,7 @@ import 'package:dbus/dbus.dart';
 import 'package:remya_client/settings_contract.dart';
 
 const usage = '''Usage: remya <command> [arguments]
-  get <theme|system|system-information|hostname|display|display-brightness|background|accent|typography|fonts|startup|startup-candidates:query|network|proxy|airplane|bluetooth|sound|power|battery-saver|battery-history:json|cameras|account-information|updates|storage|printers|cleanup|font-search:query|font:family|catalog|about|page:id|setting-id>  Read state or metadata
+  get <theme|system|system-information|hostname|display|display-brightness|background|accent|typography|code-theme|fonts|startup|startup-candidates:query|network|proxy|airplane|bluetooth|sound|power|battery-saver|battery-history:json|cameras|account-information|updates|storage|printers|cleanup|font-search:query|font:family|catalog|about|page:id|setting-id>  Read state or metadata
   manage <feature>                   Start managing the current system snapshot
   set <setting-id> <value|->           Apply an available setting; - reads the value from stdin
   get google-account                   Read the shared Google account status
@@ -14,6 +14,7 @@ const usage = '''Usage: remya <command> [arguments]
   set google-account.disconnect '{}'  Revoke the shared Google connection
   google-calendar <json|->            Read Google calendars and events; - reads JSON from stdin
   google-tasks <json|->               Run an account-bound Google Tasks operation; - reads JSON from stdin
+  highlight [--path P] [--language L] [--dark] [--ansi]  Highlight stdin with the code theme
   passkey-list <device-id>           List passkeys on a security key
   passkey-delete <device-id> <id>     Delete one passkey from a security key
   replace <setting-id> <json|-> <revision>  Save an app preference if unchanged
@@ -42,6 +43,65 @@ Future<String> _readThemeBackupInput() async {
     return await readThemeBackup(stdin);
   } on FormatException catch (error) {
     throw ArgumentError(error.message);
+  }
+}
+
+/// Basic colors for semantic roles when the slot uses the app's Material colors.
+const _roleColors = {
+  'keyword': '35',
+  'string': '32',
+  'comment': '90',
+  'number': '33',
+  'function': '34',
+  'type': '36',
+};
+
+String _ansi(Map<String, dynamic> result) {
+  final styles = (result['styles'] as List).cast<Map<String, dynamic>>();
+  final out = StringBuffer();
+  for (final line in result['lines'] as List) {
+    for (final piece in line as List) {
+      final style = styles[piece[1] as int];
+      final fg = style['fg'] as String?;
+      final codes = [
+        if (fg != null)
+          '38;2;${[for (var i = 1; i < 7; i += 2) int.parse(fg.substring(i, i + 2), radix: 16)].join(';')}'
+        else if (_roleColors[style['role']] case final color?)
+          color,
+        if (style['bold'] == true) '1',
+        if (style['italic'] == true) '3',
+        if (style['underline'] == true) '4',
+      ];
+      out.write(
+        codes.isEmpty ? piece[0] : '\x1b[${codes.join(';')}m${piece[0]}\x1b[0m',
+      );
+    }
+    out.writeln();
+  }
+  return out.toString();
+}
+
+Future<void> _highlight(SettingsClient client, List<String> args) async {
+  final request = <String, dynamic>{'dark': false};
+  var ansi = false;
+  for (var i = 0; i < args.length; i++) {
+    switch (args[i]) {
+      case '--dark':
+        request['dark'] = true;
+      case '--ansi':
+        ansi = true;
+      case '--path' || '--language' when i + 1 < args.length:
+        request[args[i].substring(2)] = args[++i];
+      default:
+        throw ArgumentError('Unknown highlight argument: ${args[i]}');
+    }
+  }
+  request['text'] = await utf8.decoder.bind(stdin).join();
+  final result = await client.call('Highlight', [jsonEncode(request)]);
+  if (ansi) {
+    stdout.write(_ansi(result));
+  } else {
+    stdout.writeln(jsonEncode(result));
   }
 }
 
@@ -83,6 +143,10 @@ Future<void> main(List<String> arguments) async {
           ),
         ),
       );
+      return;
+    }
+    if (command == 'highlight') {
+      await _highlight(client, args);
       return;
     }
     if (command == 'list') {

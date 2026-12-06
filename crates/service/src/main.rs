@@ -553,7 +553,11 @@ fn run() -> Result<(), String> {
                 let mut file = file.lock().unwrap();
                 let error = file.error.clone();
                 match file.refresh() {
-                    Ok(true) => signal(&refresh_bus, file.name(), &file.value),
+                    Ok(true) => signal(
+                        &refresh_bus,
+                        file.name(),
+                        &file.published(file.value.clone()),
+                    ),
                     Err(message) if Some(&message) != error.as_ref() => {
                         signal(
                             &refresh_bus,
