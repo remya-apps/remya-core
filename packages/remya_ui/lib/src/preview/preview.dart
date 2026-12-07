@@ -49,15 +49,18 @@ class RemyaPreviewFrame extends StatelessWidget {
 }
 
 class RemyaPreviewContent extends StatelessWidget {
-  const RemyaPreviewContent({required this.child, super.key});
+  const RemyaPreviewContent({required this.child, this.color, super.key});
 
   final Widget child;
+
+  /// Fill in place of `surfaceContainer`, such as a code theme's background.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const .all(12),
     decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainer,
+      color: color ?? Theme.of(context).colorScheme.surfaceContainer,
       borderRadius: .circular(12),
     ),
     child: child,
@@ -71,6 +74,8 @@ class RemyaPreviewCode extends StatelessWidget {
     this.highlightedLine,
     this.showRemainder = true,
     this.syntaxHighlight = true,
+    this.lineNumbers = true,
+    this.wrap = false,
     this.path,
     this.language,
     this.brightness,
@@ -82,6 +87,12 @@ class RemyaPreviewCode extends StatelessWidget {
   final int? highlightedLine;
   final bool showRemainder;
   final bool syntaxHighlight;
+
+  /// Shows the line-number gutter.
+  final bool lineNumbers;
+
+  /// Wraps long lines instead of cutting them with an ellipsis.
+  final bool wrap;
 
   /// A file name or path; its extension picks the language.
   final String? path;
@@ -129,13 +140,10 @@ class RemyaPreviewCode extends StatelessWidget {
           Text('+${lines.length - _shownLines} more lines'),
       ],
     );
-    if (theme == null) return code;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Color(theme.background),
-        borderRadius: .circular(8),
-      ),
-      child: Padding(padding: const .all(8), child: code),
+    // The card itself takes the theme background, so callers never nest it.
+    return RemyaPreviewContent(
+      color: theme == null ? null : Color(theme.background),
+      child: code,
     );
   }
 
@@ -176,22 +184,23 @@ class RemyaPreviewCode extends StatelessWidget {
       crossAxisAlignment: .start,
       spacing: 10,
       children: [
-        Text(
-          '$lineNumber',
-          style: remyaPreviewMono(context).copyWith(
-            color:
-                foreground?.withValues(alpha: 0.6) ??
-                (highlighted
-                    ? colors.onSecondaryContainer
-                    : colors.onSurfaceVariant),
+        if (lineNumbers)
+          Text(
+            '$lineNumber',
+            style: remyaPreviewMono(context).copyWith(
+              color:
+                  foreground?.withValues(alpha: 0.6) ??
+                  (highlighted
+                      ? colors.onSecondaryContainer
+                      : colors.onSurfaceVariant),
+            ),
           ),
-        ),
         Expanded(
           child: Text.rich(
             TextSpan(children: spans),
             style: codeStyle,
-            overflow: .ellipsis,
-            maxLines: 1,
+            overflow: wrap ? null : .ellipsis,
+            maxLines: wrap ? null : 1,
           ),
         ),
       ],

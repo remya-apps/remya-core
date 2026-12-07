@@ -128,6 +128,18 @@ void main() {
     expect(_span(tester, 'end'), isNull);
   });
 
+  testWidgets('commands can drop the gutter and wrap', (tester) async {
+    await _pump(
+      tester,
+      const RemyaPreviewCode('ls', lineNumbers: false, wrap: true),
+    );
+    expect(find.text('1'), findsNothing);
+    final text = tester.widget<RichText>(
+      find.textContaining('ls', findRichText: true),
+    );
+    expect(text.maxLines, isNull);
+  });
+
   testWidgets('theme spans use theme colors and background', (tester) async {
     final requests = <CodeHighlightRequest>[];
     final controller = RemyaCodeHighlightController(
