@@ -141,6 +141,13 @@ void main() {
             .selected,
         'light',
       );
+      for (final title in ['Colors', 'Fonts', 'Code themes']) {
+        expect(
+          find.widgetWithText(SettingsSectionTitle, title),
+          findsOne,
+          reason: title,
+        );
+      }
       await tester.tap(find.text('Dark'));
       await tester.pumpAndSettle();
       expect(core.writes.last, [materialThemeModeSettingId, 'dark']);

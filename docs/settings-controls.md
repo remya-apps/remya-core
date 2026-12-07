@@ -7,9 +7,40 @@ counterpart when a control below covers the case.
 
 Scope: controls inside settings windows (pages, rows, settings dialogs). App surfaces
 that are not settings — bar capsules, OSDs, media seek bars, capture toolbars,
-launcher results — keep their own purpose-built widgets. Lists, cards and other
-layout patterns are not standardized here yet; keep each app's existing approach
-unless `remya_ui` already provides the component.
+launcher results — keep their own purpose-built widgets. Page structure is fixed
+below; lists and cards inside a group keep each app's existing approach unless
+`remya_ui` already provides the component.
+
+## Page layout
+
+A settings page is, top to bottom:
+
+1. An optional intro: one plain `Text` sentence about the whole page (for example
+   "Changes apply to all Remy'a apps."). No heading above it; the page header is
+   the page title.
+2. Page-level status: a `SettingsErrorCard` for a failed read or save that affects
+   the whole page, then `RemyaLoadingBar` while the first read is pending.
+3. Titled groups. Every rounded surface of rows sits under a `SettingsSectionTitle`:
+
+| The group holds… | Use |
+|---|---|
+| only setting rows | `SettingsGroup(title:, children: rows)` |
+| rows plus its own status cards, a loading bar or a preview | `SettingsSection(title:, children: [...])` with a `SettingsSurface` of `settingsRows` inside |
+
+Rules:
+
+- A page with two or more groups titles every group. Only a page whose whole
+  content is a single group may leave it untitled, because its title would repeat
+  the page title.
+- Never put two untitled `SettingsSurface`s next to each other; that is two groups
+  and both need titles.
+- A group's status card (an error for one of its rows) goes inside its section,
+  below the title and above the rows, not above the title.
+- Reusable sections that embed into other pages (`RemyaTypographySettings`,
+  `RemyaCodeThemeSettings`) render their own title, so every host shows it.
+- Titles are short sentence-case noun phrases without punctuation ("Colors",
+  "Saved locations"), never the page title again. Header accessories go in
+  `trailing` (see [Buttons](#buttons)).
 
 ## Choosing a control
 

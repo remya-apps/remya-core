@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:remya_client/settings_contract.dart';
 
 import '../theme.dart';
+import 'buttons.dart';
 import 'choices.dart';
 import 'navigation.dart';
 import 'scaffold.dart';
@@ -180,76 +181,82 @@ class _RemyaMaterialThemeSettingsState
           ),
         if (theme == null && _loadError == null) const RemyaLoadingBar(),
         if (theme != null)
-          SettingsSurface(
-            padding: .zero,
-            child: settingsRows([
-              _choice(
-                materialThemeModeSettingId,
-                'Theme mode',
-                theme.mode,
-                const {'light': 'Light', 'dark': 'Dark'},
-              ),
-              _choice(
-                accentSourceSettingId,
-                'Accent color source',
-                _accentSource!,
-                const {'background': 'From background', 'custom': 'Custom'},
-              ),
-              SettingRow(
-                id: accentColorSettingId,
-                label: SettingLabel(
-                  'Accent color',
-                  description: theme.seedColor ?? ThemeConfig.defaultSeedColor,
+          SettingsSection(
+            title: 'Colors',
+            children: [
+              if (_accentError case final error?)
+                SettingsErrorCard(
+                  message:
+                      'Could not sample the background. The last color is kept. $error',
+                  actionLabel: null,
                 ),
-                control: _accentSource == 'custom'
-                    ? FilledButton.icon(
-                        key: const ValueKey('accent-color-button'),
-                        onPressed: _saving || _loadError != null
-                            ? null
-                            : () => _pickAccent(
-                                RemyaTheme.seedFromHex(theme.seedColor),
-                              ),
-                        icon: Icon(
-                          Icons.circle,
-                          color: RemyaTheme.seedFromHex(theme.seedColor),
-                        ),
-                        label: const Text('Choose color'),
-                      )
-                    : null,
+              SettingsSurface(
+                padding: .zero,
+                child: settingsRows([
+                  _choice(
+                    materialThemeModeSettingId,
+                    'Theme mode',
+                    theme.mode,
+                    const {'light': 'Light', 'dark': 'Dark'},
+                  ),
+                  _choice(
+                    accentSourceSettingId,
+                    'Accent color source',
+                    _accentSource!,
+                    const {'background': 'From background', 'custom': 'Custom'},
+                  ),
+                  SettingRow(
+                    id: accentColorSettingId,
+                    label: SettingLabel(
+                      'Accent color',
+                      description:
+                          theme.seedColor ?? ThemeConfig.defaultSeedColor,
+                    ),
+                    control: _accentSource == 'custom'
+                        ? SettingsButton(
+                            key: const ValueKey('accent-color-button'),
+                            onPressed: _saving || _loadError != null
+                                ? null
+                                : () => _pickAccent(
+                                    RemyaTheme.seedFromHex(theme.seedColor),
+                                  ),
+                            icon: Icon(
+                              Icons.circle,
+                              color: RemyaTheme.seedFromHex(theme.seedColor),
+                            ),
+                            label: 'Choose color',
+                          )
+                        : null,
+                  ),
+                  _choice(
+                    materialStyleSettingId,
+                    'Material style variant',
+                    theme.styleVariant,
+                    const {
+                      'tonal_spot': 'Tonal spot',
+                      'fidelity': 'Fidelity',
+                      'monochrome': 'Monochrome',
+                      'neutral': 'Neutral',
+                      'vibrant': 'Vibrant',
+                      'expressive': 'Expressive',
+                      'content': 'Content',
+                      'rainbow': 'Rainbow',
+                      'fruit_salad': 'Fruit salad',
+                    },
+                  ),
+                  _choice(
+                    materialContrastSettingId,
+                    'Contrast',
+                    theme.contrast.name,
+                    const {
+                      'standard': 'Standard',
+                      'medium': 'Medium',
+                      'high': 'High',
+                    },
+                  ),
+                ]),
               ),
-              _choice(
-                materialStyleSettingId,
-                'Material style variant',
-                theme.styleVariant,
-                const {
-                  'tonal_spot': 'Tonal spot',
-                  'fidelity': 'Fidelity',
-                  'monochrome': 'Monochrome',
-                  'neutral': 'Neutral',
-                  'vibrant': 'Vibrant',
-                  'expressive': 'Expressive',
-                  'content': 'Content',
-                  'rainbow': 'Rainbow',
-                  'fruit_salad': 'Fruit salad',
-                },
-              ),
-              _choice(
-                materialContrastSettingId,
-                'Contrast',
-                theme.contrast.name,
-                const {
-                  'standard': 'Standard',
-                  'medium': 'Medium',
-                  'high': 'High',
-                },
-              ),
-            ]),
-          ),
-        if (_accentError case final error?)
-          SettingsErrorCard(
-            message:
-                'Could not sample the background. The last color is kept. $error',
-            actionLabel: null,
+            ],
           ),
         RemyaTypographySettings(client: _client),
         RemyaCodeThemeSettings(client: _client),

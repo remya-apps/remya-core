@@ -114,9 +114,8 @@ class _RemyaCodeThemeSettingsState extends State<RemyaCodeThemeSettings> {
   @override
   Widget build(BuildContext context) {
     final config = _config;
-    return Column(
-      crossAxisAlignment: .stretch,
-      spacing: 12,
+    return SettingsSection(
+      title: 'Code themes',
       children: [
         if (_error case final message?)
           SettingsErrorCard(message: message, onRetry: _reload),

@@ -92,6 +92,29 @@ class SettingsGroup extends StatelessWidget {
   );
 }
 
+/// A titled section whose body is more than rows: status cards, a surface of
+/// rows and previews, spaced 12 px apart under one [SettingsSectionTitle].
+class SettingsSection extends StatelessWidget {
+  const SettingsSection({
+    super.key,
+    required this.title,
+    required this.children,
+    this.trailing,
+  });
+  final String title;
+  final List<Widget> children;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: .stretch,
+    children: [
+      SettingsSectionTitle(title, trailing: trailing),
+      Column(crossAxisAlignment: .stretch, spacing: 12, children: children),
+    ],
+  );
+}
+
 /// A page-level failure with its message and a Retry action.
 class SettingsErrorCard extends StatelessWidget {
   const SettingsErrorCard({

@@ -99,9 +99,8 @@ class _RemyaTypographySettingsState extends State<RemyaTypographySettings> {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: _config,
-    builder: (context, config, _) => Column(
-      crossAxisAlignment: .stretch,
-      spacing: 12,
+    builder: (context, config, _) => SettingsSection(
+      title: 'Fonts',
       children: [
         if (_error case final message?)
           SettingsErrorCard(message: message, onRetry: _reload),
