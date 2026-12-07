@@ -126,6 +126,16 @@ pub fn detect(text: &str) -> Option<Detection> {
     })
 }
 
+/// The syntax name for text already known to be shell: fish when it uses a
+/// fish-only construct, otherwise bash (plain commands read the same in both).
+pub fn shell_syntax(text: &str) -> &'static str {
+    if fish::is_fish(head(text)) {
+        "Fish"
+    } else {
+        "Bourne Again Shell (bash)"
+    }
+}
+
 fn head(text: &str) -> &str {
     &text[..text.floor_char_boundary(magika::config().block_size)]
 }
@@ -161,6 +171,20 @@ mod tests {
             (detection.label, detection.syntax),
             ("shell", "Bourne Again Shell (bash)")
         );
+    }
+
+    #[test]
+    fn shell_commands_pick_fish_or_bash() {
+        assert_eq!(
+            shell_syntax("sudo pacman -S imagemagick"),
+            "Bourne Again Shell (bash)"
+        );
+        assert_eq!(
+            shell_syntax("export PATH=$HOME/bin:$PATH"),
+            "Bourne Again Shell (bash)"
+        );
+        assert_eq!(shell_syntax("set -gx PATH $HOME/bin $PATH"), "Fish");
+        assert_eq!(shell_syntax("make; and make install"), "Fish");
     }
 
     #[test]

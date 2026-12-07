@@ -180,6 +180,11 @@ impl Highlighter {
     /// Language hint, file name, first line, then the detection model.
     fn pick(&self, request: &Request) -> (Option<&SyntaxReference>, Option<f32>) {
         let syntaxes = self.syntaxes();
+        // `shell` is the caller saying "a shell command" without knowing the dialect.
+        if request.language.as_deref() == Some("shell") {
+            let name = remya_code_language::shell_syntax(&request.text);
+            return (syntaxes.find_syntax_by_name(name), None);
+        }
         let hinted = request
             .language
             .as_deref()
@@ -311,6 +316,18 @@ mod tests {
             .map(|piece| piece[0].as_str().unwrap())
             .collect();
         assert_eq!(first, "function greet");
+    }
+
+    #[test]
+    fn shell_hint_picks_the_dialect() {
+        let highlighter = Highlighter::default();
+        let mut command = request("sudo pacman -S imagemagick", None);
+        command.language = Some("shell".into());
+        let value = highlighter.highlight(&command, None).unwrap();
+        assert_eq!(value["language"], "Bourne Again Shell (bash)");
+        command.text = "set -gx EDITOR nvim".into();
+        let value = highlighter.highlight(&command, None).unwrap();
+        assert_eq!(value["language"], "Fish");
     }
 
     #[test]

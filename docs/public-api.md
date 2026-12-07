@@ -508,7 +508,9 @@ and the bundled theme licenses are in the Rust dependency notices.
 `Highlight(request)` takes `{"text": string, "path"?: string, "language"?: string,
 "dark"?: bool}`. Text is limited to 64 KiB and 2000 lines. `dark` selects the
 `code-theme.dark` slot, otherwise `code-theme.light`. The syntax is chosen from
-`language` (a file extension or syntax name, case-insensitive), then the file
+`language` (a file extension or syntax name, case-insensitive; `shell` means a
+shell command of unknown dialect and picks Fish when the text uses fish-only
+syntax, otherwise Bash), then the file
 name or extension of `path` (the file is never read, so `Makefile` and
 `config.fish` work), then the first line (shebangs, modelines), then the
 language detection model. Without a match the text is plain. The reply is:
