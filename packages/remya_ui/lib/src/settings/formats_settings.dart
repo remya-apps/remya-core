@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:remya_client/settings_contract.dart';
 
+import '../fonts.dart';
 import '../formats.dart';
 import 'choices.dart';
 import 'navigation.dart';
@@ -323,7 +324,7 @@ class _PatternFieldState extends State<_PatternField> {
                 controller: _text,
                 focusNode: _focus,
                 enabled: widget.enabled,
-                style: const TextStyle(fontFamily: 'monospace'),
+                style: RemyaFonts.of(context).monospace,
                 decoration: InputDecoration(
                   labelText: widget.label,
                   helperText: preview == null ? null : 'Preview: $preview',

@@ -189,6 +189,11 @@ void main() {
     final core = _Core();
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(
+          extensions: const [
+            RemyaFonts(TypographyConfig(monospace: ['Iosevka'])),
+          ],
+        ),
         home: Scaffold(
           body: SingleChildScrollView(
             child: RemyaFormatSettings(client: core, locale: 'en_US'),
@@ -206,6 +211,8 @@ void main() {
     expect(core.writes, isEmpty);
     final field = find.byKey(const ValueKey('field-$datePatternSettingId'));
     expect(tester.widget<TextField>(field).controller!.text, 'M/d/y');
+    // The pattern follows the shared monospace fonts, not a bare generic family.
+    expect(tester.widget<TextField>(field).style?.fontFamily, 'Iosevka');
     expect(find.text('Pattern syntax: Unicode UTS #35'), findsOneWidget);
 
     await tester.enterText(field, 'yyyy T');
