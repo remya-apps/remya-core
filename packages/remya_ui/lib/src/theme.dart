@@ -77,6 +77,9 @@ class RemyaTheme {
       useMaterial3: true,
       colorScheme: colors,
       iconButtonTheme: const .new(variant: .material3Expressive),
+      filledButtonTheme: const .new(variant: .material3Expressive),
+      elevatedButtonTheme: const .new(variant: .material3Expressive),
+      outlinedButtonTheme: const .new(variant: .material3Expressive),
       menuTheme: const MenuThemeData(style: menuStyle),
       menuButtonTheme: MenuButtonThemeData(
         style: ButtonStyle(

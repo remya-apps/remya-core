@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'button_style.dart';
+import 'surfaces.dart';
 
 /// Emphasis of a [SettingsButton].
 enum SettingsButtonVariant {
@@ -32,31 +33,42 @@ class SettingsButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final (background, foreground) = switch (variant) {
-      .tonal => (colors.secondaryContainer, colors.onSecondaryContainer),
-      .filled => (colors.primary, colors.onPrimary),
-      .destructive => (colors.errorContainer, colors.onErrorContainer),
+    final foreground = switch (variant) {
+      .filled => colors.onPrimary,
+      .tonal => colors.onSecondaryContainer,
+      .destructive => colors.onErrorContainer,
     };
-    return FilledButton(
-      onPressed: onPressed,
-      style: settingsSolidStyle(
-        Theme.of(context),
-        background: background,
-        disabledBackground: colors.onSurface.withValues(alpha: .12),
-        foreground: foreground,
-        height: settingsControlHeight,
-        padding: .fromLTRB(icon == null ? 16 : 12, 0, 16, 0),
-        radius: .circular(settingsControlHeight / 2),
-        pressedRadius: .circular(12),
-      ).copyWith(iconSize: const WidgetStatePropertyAll(18)),
-      child: Row(
-        mainAxisSize: .min,
-        spacing: 8,
-        children: [
-          ?icon,
-          Flexible(child: Text(label, maxLines: 1, overflow: .ellipsis)),
-        ],
+    var style = FilledButton.styleFrom(
+      minimumSize: const Size(0, settingsControlHeight),
+      padding: .fromLTRB(icon == null ? 16 : 12, 0, 16, 0),
+      tapTargetSize: .shrinkWrap,
+      splashFactory: NoSplash.splashFactory,
+    );
+    if (variant == .destructive) {
+      style = destructiveTonalButtonStyle(context).merge(style);
+    }
+    style = style.copyWith(
+      side: .resolveWith(
+        (states) => states.contains(WidgetState.focused)
+            ? BorderSide(color: foreground)
+            : null,
       ),
     );
+    final child = Row(
+      mainAxisSize: .min,
+      spacing: 8,
+      children: [
+        ?icon,
+        Flexible(child: Text(label, maxLines: 1, overflow: .ellipsis)),
+      ],
+    );
+    return switch (variant) {
+      .filled => FilledButton(onPressed: onPressed, style: style, child: child),
+      .tonal || .destructive => FilledButton.tonal(
+        onPressed: onPressed,
+        style: style,
+        child: child,
+      ),
+    };
   }
 }

@@ -84,12 +84,11 @@ Other buttons keep standard Material widgets, per MD3 dialog and header conventi
 
 ## Metrics
 
-Defined once in `remya_ui/lib/src/settings/button_style.dart`; do not override per call.
+Metrics are defined in `remya_ui/lib/src/settings/button_style.dart` and, for `SettingsButton`, by the material_ui Expressive defaults; do not override per call.
 
 - Control height: 40 logical px for `SettingsButton`, segments and dropdown triggers.
 - Label: 14 px, weight 500.
-- `SettingsButton`: fully rounded (radius 20), pressed radius 12, 16 px side padding
-  (12 px on the icon side), 18 px icon.
+- `SettingsButton`: the official MD3E small `FilledButton` / `FilledButton.tonal` (stadium, pressed radius 8, 20 px icon, 16 px side padding, 12 px on the icon side), plus a 1 px outline in the label color while keyboard-focused. Destructive uses `destructiveTonalButtonStyle`.
 - Segments: 20 px outer radius, 6 px inner radius, 2 px gap.
 - Dropdown trigger: 12 px radius. Menu: 20 px radius, 6 px inner padding; items 48 px
   tall, 16 px side padding, 14 px radius, 2 px gap between items.

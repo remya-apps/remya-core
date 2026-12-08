@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:remya_ui/remya_ui.dart';
 import 'package:remya_ui/settings_ui.dart';
 
 Widget _app(Widget child) => MaterialApp(
@@ -87,5 +89,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700));
     // Steps continue from the written value until it reads back.
     expect(writes, [25, 23]);
+  });
+
+  testWidgets('settings button outlines only while keyboard-focused', (
+    tester,
+  ) async {
+    FocusManager.instance.highlightStrategy = .alwaysTraditional;
+    addTearDown(() => FocusManager.instance.highlightStrategy = .automatic);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: const RemyaTheme().theme(.light),
+        home: Scaffold(
+          body: SettingsButton(label: 'Change', onPressed: () {}),
+        ),
+      ),
+    );
+    final material = find.descendant(
+      of: find.byType(FilledButton),
+      matching: find.byType(Material),
+    );
+    BorderStyle side() =>
+        (tester.widget<Material>(material).shape! as OutlinedBorder).side.style;
+    expect(side(), BorderStyle.none);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(side(), BorderStyle.solid);
   });
 }
