@@ -12,6 +12,7 @@ Shared backend for the Remya applications on Hyprland/Linux: [Bar](https://githu
 - `remya-core-update`: the root updater that runs one fixed `pacman -Syu` through pkexec.
 - `packages/remya_client`: the pure-Dart client.
 - `packages/remya_ui`: the shared Flutter theme and settings UI components.
+- [`packages/remya_file_icons`](packages/remya_file_icons) provides Material Icon Theme artwork, file matching and theme-aware Flutter tiles.
 
 ## Settings tiers
 

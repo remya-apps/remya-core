@@ -2,8 +2,8 @@
 
 ## Project Scope
 - `remya-core` is the shared settings backend for Remya applications on Hyprland/Linux. It provides the resident Rust daemon `remyad`, the `remya` CLI, the versioned session D-Bus API `top.remya.Core1`, the pure-Dart client `packages/remya_client` and the Flutter adapter `packages/remya_ui`.
-- Every Remya application (Settings, Bar, Launcher, Screen Capture) depends on remya-core, never on another application. Installing one application must not require or imply installing another.
-- Remya Image Resizer (`remya-image-resizer`) is a standalone application outside the Remya suite. Include it in development or release work only when explicitly requested.
+- Every Remya application depends on remya-core, never on another application. Installing one application must not require or imply installing another.
+- `packages/remya_file_icons` owns file and folder icon assets, resolution, palette and widgets. Keep this optional Flutter package independent of app code and the daemon.
 - Settings are split into three tiers:
   - **System** settings (display, input, network, sound, power, appearance, printers, updates, …) are implemented by the feature crates in `crates/` and stored under `remya/system/`.
   - **Shared** Remya settings (Remya Material theme, app fonts, wallpaper accent, AI providers) are stored under `remya/shared/`.
@@ -45,6 +45,7 @@
   ```bash
   (cd packages/remya_client && fvm dart analyze)
   (cd packages/remya_ui && fvm flutter analyze)
+  (cd packages/remya_file_icons && fvm flutter analyze && fvm flutter test)
   ```
 - Verify the installed daemon, command, D-Bus activation file and user unit use the new build after running `python tool/install.py`.
 
