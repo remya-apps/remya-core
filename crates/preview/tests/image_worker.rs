@@ -13,29 +13,27 @@ fn image_worker_protocol() {
         remya_preview::image_worker(EDGE);
     }
 
-    let mut input = Cursor::new(Vec::new());
-    DynamicImage::new_rgb8(128, 64)
-        .write_to(&mut input, ImageFormat::Png)
-        .unwrap();
-    let success = run_worker(input.get_ref());
-    assert!(success.status.success(), "{success:?}");
-    // Libtest writes its own header to stdout before entering the worker.
-    let png_start = success
-        .stdout
-        .windows(PNG_SIGNATURE.len())
-        .position(|bytes| bytes == PNG_SIGNATURE)
-        .unwrap();
-    let (harness, dimensions) = success.stdout[..png_start].split_at(png_start - 8);
-    assert_eq!(u32::from_be_bytes(dimensions[..4].try_into().unwrap()), 128);
-    assert_eq!(u32::from_be_bytes(dimensions[4..].try_into().unwrap()), 64);
-    let thumbnail =
-        image::load_from_memory_with_format(&success.stdout[png_start..], ImageFormat::Png)
-            .unwrap();
-    assert_eq!((thumbnail.width(), thumbnail.height()), (EDGE, EDGE / 2));
-
     let failure = run_worker(b"invalid image");
     assert_eq!(failure.status.code(), Some(1));
-    assert_eq!(failure.stdout, harness);
+    for format in [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::WebP] {
+        let mut input = Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(128, 64)
+            .write_to(&mut input, format)
+            .unwrap();
+        let success = run_worker(input.get_ref());
+        assert!(success.status.success(), "{format:?}: {success:?}");
+        // Libtest writes its own header to stdout before entering the worker.
+        let worker_output = success
+            .stdout
+            .strip_prefix(failure.stdout.as_slice())
+            .unwrap();
+        let (dimensions, png) = worker_output.split_at(8);
+        assert_eq!(u32::from_be_bytes(dimensions[..4].try_into().unwrap()), 128);
+        assert_eq!(u32::from_be_bytes(dimensions[4..].try_into().unwrap()), 64);
+        assert!(png.starts_with(PNG_SIGNATURE));
+        let thumbnail = image::load_from_memory_with_format(png, ImageFormat::Png).unwrap();
+        assert_eq!((thumbnail.width(), thumbnail.height()), (EDGE, EDGE / 2));
+    }
 }
 
 fn run_worker(input: &[u8]) -> Output {
