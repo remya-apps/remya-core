@@ -72,12 +72,21 @@ def main():
         assert json.loads(hyprctl("-j", "getoption", "input:touchpad:tap-to-click"))["bool"] is False
         assert "InvalidArgument" in call("Set", "mouse.pointer-speed", "4", ok=False)
 
-        # A live change made elsewhere is a conflict until resolved.
+        # Refresh saves the live option without changing the compositor files.
+        before = owned.read_text()
         hyprctl("eval", "hl.config({ input = { sensitivity = -0.2 } })")
-        assert call("Get", "input")["conflicts"] == ["mouse.pointer-speed"]
-        call("Set", "mouse.natural-scroll", "true", ok=False)
-        call("Resolve", "input", "settings")
-        assert json.loads(hyprctl("-j", "getoption", "input:sensitivity"))["float"] == 0.4
+        state = call("Get", "input")
+        assert not state["conflict"] and state["saved"]["mouse.pointer-speed"] == -0.2, state
+        assert owned.read_text() == before
+        call("Set", "mouse.natural-scroll", "true")
+        # The compositor reloads the existing Lua value after the other write.
+        _smoke.wait_until(
+            lambda: json.loads(hyprctl("-j", "getoption", "input:sensitivity"))["float"] == 0.4,
+            "sensitivity after the unrelated compositor reload",
+            timeout=5,
+        )
+        state = call("Get", "input")
+        assert not state["conflict"] and state["saved"]["mouse.pointer-speed"] == 0.4, state
 
         # Older managed snapshots adopt the compositor's new fields without a conflict.
         call("Manage", "desktop")

@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import _smoke
@@ -149,20 +150,17 @@ def main():
         _smoke.wait_until(lambda: monitors()["SMOKE-1"]["sdrBrightness"] == 1.2, "sdrBrightness after reload", timeout=5)
         assert not state()["conflict"]
 
-        # An external change is a conflict; both choices resolve it.
+        # An external change updates the saved snapshot without touching the rule.
+        host_rules = rules.read_bytes()
         hypr_ctl("eval", 'hl.monitor({output="SMOKE-2",transform=2})')
         _smoke.wait_until(lambda: monitors()["SMOKE-2"]["transform"] == 2, "external transform=2")
         data = state()
-        assert data["conflict"] and output("SMOKE-2", data)["conflict_fields"] == ["transform"]
-        call("Resolve", "display", "settings")
-        assert monitors()["SMOKE-2"]["transform"] == 0 and not state()["conflict"]
-        hypr_ctl("eval", 'hl.monitor({output="SMOKE-2",transform=2})')
-        _smoke.wait_until(lambda: monitors()["SMOKE-2"]["transform"] == 2, "external transform=2")
-        call("Resolve", "display", "system")
-        assert monitors()["SMOKE-2"]["transform"] == 2 and not state()["conflict"]
+        assert not data["conflict"] and output("SMOKE-2", data)["saved"]["transform"] == "2"
+        assert tomllib.loads(saved.read_text())["outputs"]["SMOKE-2"]["transform"] == "2"
+        assert rules.read_bytes() == host_rules
         hypr_ctl("eval", 'hl.monitor({output="SMOKE-2",transform=0})')
         _smoke.wait_until(lambda: monitors()["SMOKE-2"]["transform"] == 0, "external transform=0")
-        call("Resolve", "display", "system")
+        assert output("SMOKE-2")["saved"]["transform"] == "0"
 
         # Mirroring and disabling, with the last display protected.
         call("Set", LAYOUT, request("SMOKE-2", "mirror:SMOKE-1"))

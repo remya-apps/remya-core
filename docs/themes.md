@@ -69,12 +69,14 @@ Running applications may keep their previous cursor or icons until they restart.
 `themes.toml` under the [system configuration root](xdg-layout.md) keeps
 `cursor_theme`, `cursor_size` and `icon_theme`. Unmanaged reads follow GNOME
 settings without saving. Manage, Set or Resolve starts management; later reads
-compare saved values with GNOME settings, the store GTK and Hyprland follow. A difference is a conflict: `Resolve themes system` adopts the system
-values, `Resolve themes settings` applies the saved ones to every target.
+adopt validated changes to the GNOME cursor theme, cursor size and icon theme
+in the saved snapshot. Synchronization does not write toolkit files or shell
+configuration. An explicit `Resolve themes settings` applies saved values to
+every target.
 
-A login script that sets the cursor itself, such as `hyprctl setcursor` in an
-`exec` at start-up, overrides the environment block. Settings then reports the
-difference as a conflict instead of changing that script.
+A login script can override the cursor with `hyprctl setcursor` without
+changing GNOME settings. Refresh cannot infer this override from GNOME and
+leaves the script untouched.
 
 ## Adding and removing packs
 

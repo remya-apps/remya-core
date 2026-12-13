@@ -73,7 +73,7 @@ impl State {
             return self.default_apps.resolve(source);
         }
         if feature == "hostname" {
-            self.hostname.refresh()?;
+            self.hostname.refresh_for_resolution()?;
             match source {
                 "system" => self.hostname.adopt()?,
                 "settings" => {
@@ -103,7 +103,7 @@ impl State {
         match feature {
             "appearance" => return self.appearance.resolve(source),
             "date-time" => {
-                let observed = self.refresh_date()?;
+                let observed = self.observe_date()?;
                 if source == "system" {
                     self.save_date(observed, &["timezone", "ntp", "time_servers"])?;
                 } else {

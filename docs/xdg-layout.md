@@ -78,8 +78,10 @@ A system feature is managed iff its saved configuration exists. Refreshing an
 unmanaged feature only observes the system and updates its in-memory snapshot;
 it writes no snapshot and reports no conflict. `remya manage <feature>` /
 `Manage(s feature)` atomically saves the current complete snapshot. Successful
-Set or Resolve starts management too. Managed features preserve conflict rules
-and detection/persistence errors. Live-state exclusions are unchanged. The
+Set or Resolve starts management too. For managed features, validated external changes update the corresponding
+values in the existing Remya snapshot atomically. Refresh never applies them
+back to the desktop. Unresolved differences and detection or persistence errors
+remain visible. See [reconciliation](public-api.md#initialization-conflicts-and-scheduling). Live-state exclusions are unchanged. The
 Remya-owned shared theme may initialize on first read.
 
 ## Backlight controller opt-in

@@ -4,6 +4,44 @@ use super::*;
 use crate::ThemeTargetStatus;
 use std::process::Command;
 
+#[test]
+fn refresh_adopts_the_selected_packs_and_size_only_after_management() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("themes.toml");
+    let mut manager = ThemePacks::new(path.clone());
+    let before = Prefs {
+        cursor_theme: "Adwaita".into(),
+        cursor_size: 24,
+        icon_theme: "Adwaita".into(),
+    };
+    let after = Prefs {
+        cursor_theme: "Breeze".into(),
+        cursor_size: 48,
+        icon_theme: "Papirus".into(),
+    };
+    manager.read_selection(Ok(before.clone()), true).unwrap();
+    assert!(!path.exists());
+
+    manager.save(&before).unwrap();
+    manager.read_selection(Ok(after.clone()), true).unwrap();
+    assert_eq!(manager.state()["saved"], after.by_id());
+    assert_eq!(manager.state()["system"], after.by_id());
+    assert_eq!(manager.state()["conflict"], false);
+    assert_eq!(
+        toml::from_str::<Prefs>(&fs::read_to_string(&path).unwrap()).unwrap(),
+        after
+    );
+
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(
+        manager
+            .read_selection(Err("Unavailable".into()), true)
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    assert_eq!(manager.state()["saved"], after.by_id());
+}
+
 fn roots(dir: &Path) -> Roots {
     Roots::new(
         dir.join("home"),

@@ -224,21 +224,15 @@ def default_apps_checks():
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:
         state = cli('get', 'default-apps')
-        if state['conflict'] and state['system'][mime] == 'remya-smoke-a.desktop':
+        if state['system'][mime] == 'remya-smoke-a.desktop':
             break
         time.sleep(0.2)
     else:
-        raise AssertionError(('No external default conflict', state))
-    assert 'Conflict' in cli('set', setting, request, ok=False)
-    assert not dbus('Resolve', 'default-apps', 'settings')['conflict']
-    assert cli('get', 'default-apps')['system'][mime] == 'remya-smoke-b.desktop'
-    subprocess.run(['gio', 'mime', mime, 'remya-smoke-a.desktop'], check=True, stdout=subprocess.DEVNULL)
-    deadline = time.monotonic() + 8
-    while cli('get', 'default-apps')['system'][mime] != 'remya-smoke-a.desktop':
-        assert time.monotonic() < deadline
-        time.sleep(0.2)
-    assert not cli('resolve', 'default-apps', 'system')['conflict']
-    assert cli('get', 'default-apps')['saved'][mime] == 'remya-smoke-a.desktop'
+        raise AssertionError(('External default not detected', state))
+    assert not state['conflict'] and state['saved'][mime] == state['system'][mime]
+    assert dbus('Get', 'default-apps') == state
+    assert 'remya-smoke-a.desktop' in subprocess.check_output(['gio', 'mime', mime], text=True).splitlines()[0]
+    assert cli('set', setting, request)['saved'][mime] == 'remya-smoke-b.desktop'
     browser = json.dumps({'application': 'remya-smoke-b.desktop'})
     state = dbus('Set', 'defaults.ccac113f', browser)
     assert all(state['system']['x-scheme-handler/' + scheme] == 'remya-smoke-b.desktop' for scheme in ('http', 'https'))
@@ -298,11 +292,11 @@ def default_apps_checks():
             break
         assert time.monotonic() < deadline
         time.sleep(0.2)
-    assert 'Conflict' in cli('set', reset, 'true', ok=False)
-    dbus('Resolve', 'default-apps', 'system')
+    synced = dbus('Get', 'default-apps')
+    assert not synced['conflict'] and all(synced['saved'][key] == current[key] for key in types)
     assert dbus('Set', reset, 'true') == first
     verify_reset(first)
-    print('PASS: isolated XDG defaults, GIO readback, conflicts, reset across user roots, and CLI/D-Bus parity', flush=True)
+    print('PASS: isolated XDG defaults, GIO readback, automatic adoption, reset across user roots, and CLI/D-Bus parity', flush=True)
 
 
 def installed_apps_fixture(environment):
@@ -666,7 +660,8 @@ def session_checks():
         alternate = next(zone for zone in zones if zone != clock['timezone'])
         cli('manage', 'date-time')
         zone_config.write_text('version = 1\ntimezone = ' + json.dumps(alternate) + '\n')
-        assert cli('get', 'configuration')['date-time']['conflict']
+        assert not cli('get', 'configuration')['date-time']['conflict']
+        assert cli('get', 'date-time')['saved_timezone'] == clock['timezone']
         assert not cli('resolve', 'date-time', 'system')['date-time']['conflict']
         assert cli('get', 'date-time')['timezone'] == clock['timezone']
         assert not any(client['pid'] == pid for client in json.loads(subprocess.check_output(['hyprctl', 'clients', '-j']))), 'Background service showed a window'
@@ -721,9 +716,8 @@ def session_checks():
         assert 'static_hostname' in hostname_file.read_text()
         assert 'InvalidArgument' in cli('set', 'about.0f142010', 'Bad Name', ok=False)
         hostname_file.write_text('version = 1\nstatic_hostname = "saved-hostname"\n')
-        assert cli('get', 'hostname')['conflict']
-        assert cli('get', 'configuration')['hostname']['conflict']
-        assert 'Conflict' in cli('set', 'about.0f142010', 'new-hostname', ok=False)
+        assert cli('get', 'hostname')['saved_static_hostname'] == hostname['static_hostname']
+        assert not cli('get', 'configuration')['hostname']['conflict']
         assert not dbus('Resolve', 'hostname', 'system')['hostname']['conflict']
         assert cli('get', 'hostname')['static_hostname'] == hostname['static_hostname']
         # hostnamed is the real system service: never attempt this once authorized.
@@ -849,13 +843,12 @@ def startup_checks():
             assert 'InvalidArgument' in cli('set', 'startup.apps', json.dumps(payload), ok=False)
         bad = subprocess.run(['gdbus', 'call', '--session', '--dest', BUS, '--object-path', OBJECT, '--method', f'{INTERFACE}.Set', 'startup.apps', json.dumps({'id': '../invalid.desktop', 'enabled': False})], capture_output=True, text=True)
         assert bad.returncode and 'InvalidArgument' in bad.stderr
-        # External changes conflict, both resolutions have CLI/D-Bus parity.
-        override.write_text(source.read_text() + 'Hidden=true\n')
-        assert cli('get', 'startup')['conflict']
-        assert 'Conflict' in cli('set', 'startup.apps', on, ok=False)
-        assert not dbus('Resolve', 'startup', 'settings')['conflict']
-        assert not override.exists()
-        override.write_text(source.read_text() + 'Hidden=true\n')
+        # External changes update the snapshot without rewriting the override.
+        external = source.read_text() + 'Hidden=true\n'
+        override.write_text(external)
+        state = cli('get', 'startup')
+        assert not state['conflict'] and state['saved']['startup-smoke.desktop'] is False
+        assert override.read_text() == external
         assert not cli('resolve', 'startup', 'system')['conflict']
         assert cli('get', 'startup')['saved']['startup-smoke.desktop'] is False
         dbus('Set', 'startup.apps', on)

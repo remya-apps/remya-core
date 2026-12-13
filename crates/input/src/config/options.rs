@@ -117,6 +117,50 @@ impl Opt {
         }
     }
 
+    /// Whether converting the reported value preserves the setting it denotes.
+    pub(crate) fn exact_readback(&self, current: &Value) -> bool {
+        let whole = |value: &Value| value.as_f64().is_some_and(|v| v.fract() == 0.0);
+        match self.kind {
+            Kind::Bool => current.is_boolean() || matches!(current.as_i64(), Some(0 | 1)),
+            Kind::Int(..) => whole(current),
+            Kind::Text(_)
+            | Kind::TouchOutput
+            | Kind::FontFamily
+            | Kind::BellSound
+            | Kind::XkbOptions => current.is_string(),
+            Kind::Layouts => {
+                let (Some(layouts), Some(variants)) = (current[0].as_str(), current[1].as_str())
+                else {
+                    return false;
+                };
+                variants
+                    .split(',')
+                    .skip(layouts.split(',').count())
+                    .all(|variant| variant.trim().is_empty())
+            }
+            Kind::Color => current.as_str().is_some_and(|text| {
+                text.get(..2)
+                    .is_some_and(|alpha| alpha.eq_ignore_ascii_case("ff"))
+            }),
+            Kind::Rgba => current.as_str().is_some_and(|text| {
+                let mut fields = text.split_whitespace();
+                fields.next().is_some()
+                    && fields.next().is_none_or(|angle| angle.ends_with("deg"))
+                    && fields.next().is_none()
+            }),
+            Kind::Vec2(..) => current
+                .as_array()
+                .is_some_and(|items| items.iter().all(whole)),
+            Kind::Gap(..) | Kind::Float(..) => true,
+        }
+    }
+
+    pub(crate) fn accepts_readback(&self, value: &Value) -> bool {
+        // Some writable enums have a separate empty compositor default.
+        matches!(self.kind, Kind::Text(_)) && value.as_str() == Some("")
+            || self.validate(value).is_ok()
+    }
+
     /// Converts a `descriptions` reading to the value shape `validate` produces.
     pub fn observed(&self, current: &Value) -> Value {
         match self.kind {

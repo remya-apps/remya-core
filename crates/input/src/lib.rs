@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shortcuts::caps;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::PathBuf,
     thread,
@@ -134,6 +134,12 @@ struct Observed {
     workspaces: Vec<Value>,
     clients: Vec<Value>,
     file: Option<File>,
+}
+
+struct LiveOptions {
+    values: BTreeMap<String, Value>,
+    approximate: BTreeSet<&'static str>,
+    autoreload: bool,
 }
 
 impl Observed {
@@ -260,7 +266,7 @@ impl<H: Hypr> Input<H> {
         }
     }
 
-    fn read_options(&self) -> Result<(BTreeMap<String, Value>, bool), String> {
+    fn read_options(&self) -> Result<LiveOptions, String> {
         let descriptions = self.hypr.json("descriptions")?;
         let current = |name: &str| {
             descriptions
@@ -268,7 +274,8 @@ impl<H: Hypr> Input<H> {
                 .and_then(|all| all.iter().find(|d| d["name"] == name))
                 .map(|d| d["current"].clone())
         };
-        let mut options = BTreeMap::new();
+        let mut values = BTreeMap::new();
+        let mut approximate = BTreeSet::new();
         for opt in self.group.options {
             let value = current(opt.name)
                 .ok_or_else(|| format!("Hyprland does not report {}", opt.name))?;
@@ -276,17 +283,24 @@ impl<H: Hypr> Input<H> {
                 config::Kind::Layouts => json!([value, current("input:kb_variant")]),
                 _ => value,
             };
-            options.insert(opt.id.to_owned(), opt.observed(&value));
+            if !opt.exact_readback(&value) {
+                approximate.insert(opt.id);
+            }
+            values.insert(opt.id.to_owned(), opt.observed(&value));
         }
         let autoreload = current("misc:disable_autoreload").is_some_and(|v| v != true);
-        Ok((options, autoreload))
+        Ok(LiveOptions {
+            values,
+            approximate,
+            autoreload,
+        })
     }
 
-    fn read(&mut self) -> Result<(), String> {
+    fn read(&mut self, adopt: bool) -> Result<(), String> {
         self.write_blocked = None;
-        let (options, autoreload) = self.read_options()?;
-        self.observed.options = options;
-        self.observed.autoreload = autoreload;
+        let options = self.read_options()?;
+        self.observed.options = options.values;
+        self.observed.autoreload = options.autoreload;
         if self.group.shortcuts {
             self.observed.binds = self
                 .hypr
@@ -329,9 +343,10 @@ impl<H: Hypr> Input<H> {
         }
         if self.group.rules {
             let list = |what| {
-                self.hypr
-                    .json(what)
-                    .map(|v| v.as_array().cloned().unwrap_or_default())
+                self.hypr.json(what).and_then(|v| match v {
+                    Value::Array(items) => Ok(items),
+                    _ => Err(format!("Hyprland did not report a {what} list")),
+                })
             };
             self.observed.workspace_rules = list("workspacerules")?;
             self.observed.monitors = list("monitors")?;
@@ -352,36 +367,27 @@ impl<H: Hypr> Input<H> {
             }
         };
         self.saved = match fs::read_to_string(&self.saved_path) {
-            Ok(text) => {
-                let mut saved: Saved = toml::from_str(&text)
-                    .map_err(|e| format!("{}: {e}", self.saved_path.display()))?;
-                // An option added to the group after first use starts from the system value.
-                let missing: Vec<_> = self
-                    .group
-                    .options
-                    .iter()
-                    .filter(|o| !saved.options.contains_key(o.id))
-                    .collect();
-                if !missing.is_empty() {
-                    for opt in missing {
-                        saved
-                            .options
-                            .insert(opt.id.into(), self.observed.options[opt.id].clone());
-                    }
-                    self.save(&saved)?;
-                }
-                Some(saved)
-            }
+            Ok(text) => Some(
+                toml::from_str(&text).map_err(|e| format!("{}: {e}", self.saved_path.display()))?,
+            ),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                self.observed.file.as_ref().map(|file| self.system(file))
+                self.saved = self.observed.file.as_ref().map(|file| self.system(file));
+                return Ok(());
             }
             Err(e) => return Err(format!("{}: {e}", self.saved_path.display())),
         };
+        if adopt {
+            self.adopt_observed(&options.approximate)?;
+        }
         Ok(())
     }
 
     pub fn refresh(&mut self) -> Result<(), String> {
-        let result = self.read();
+        self.refresh_snapshot(true)
+    }
+
+    fn refresh_snapshot(&mut self, adopt: bool) -> Result<(), String> {
+        let result = self.read(adopt);
         self.error = result.as_ref().err().cloned();
         result
     }
@@ -565,7 +571,7 @@ impl<H: Hypr> Input<H> {
     }
 
     fn finish(&mut self, result: Result<(), String>) -> Result<Value, String> {
-        let _ = self.refresh();
+        let _ = self.refresh_snapshot(result.is_ok());
         if let Err(message) = &result
             && !message.starts_with("InvalidArgument:")
             && !message.starts_with("Conflict:")
@@ -582,7 +588,7 @@ impl<H: Hypr> Input<H> {
 
     pub fn resolve(&mut self, source: &str) -> Result<Value, String> {
         let result = (|| {
-            self.refresh()?;
+            self.refresh_snapshot(false)?;
             let file = self
                 .observed
                 .file

@@ -88,7 +88,7 @@ its live value the same way. Every later read compares:
 - saved options with live values (floating-point values to three decimals)
 - saved custom and turned-off shortcuts with `input.lua`
 
-Each difference is listed in `conflicts`. The ID `keyboard-shortcuts` stands
+Refresh adopts verified live options into the saved snapshot without rewriting Hyprland Lua. Remaining differences are listed in `conflicts`. The ID `keyboard-shortcuts` stands
 for a difference in shortcuts. While a conflict exists, writes are refused.
 `Resolve input system` adopts the live values and the file. It also replaces adopted values in the
 Settings-owned file, which loads last and would otherwise bring the old value back
@@ -263,8 +263,9 @@ restored. Hyprland merges rules for the same workspace, so a field that another
 file also sets cannot be removed from Settings; that write times out and is
 undone.
 
-Saved rules are compared with the rules in `desktop.lua`; a difference is the
-conflict ID `workspaces`. `Get desktop` also reports `live_rules` (every live
+Refresh compares saved workspace rules with `desktop.lua`. It saves edits to
+the snapshot once Hyprland confirms the rule changes. Unverified differences
+are reported under the conflict ID `workspaces`. `Get desktop` also reports `live_rules` (every live
 rule, with `settings` marking the ones in `desktop.lua`), `monitors` (connector,
 layout position and logical size after scale and rotation, and the active and
 scratchpad workspace) and `workspaces` (`id`, `name`, `monitor`, `windows`,

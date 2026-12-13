@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 pub const FIELDS: [&str; 4] = ["brightness", "contrast", "saturation", "sharpness"];
+const VALUE_TOLERANCE: f64 = 0.0001;
 pub fn is_setting(id: &str) -> bool {
     id.strip_prefix("cameras.")
         .is_some_and(|s| FIELDS.contains(&s) || ["devices", "reset"].contains(&s))
@@ -27,7 +28,7 @@ impl Control {
             || (self.step > 0.
                 && ((value - self.min) / self.step - ((value - self.min) / self.step).round())
                     .abs()
-                    > 0.0001)
+                    > VALUE_TOLERANCE)
         {
             return Err("InvalidArgument:Unsupported camera value or read-only control".into());
         }
@@ -92,7 +93,7 @@ impl<B: Backend> Cameras<B> {
         self.initialized = true;
         Ok(())
     }
-    fn detect(&mut self) -> Result<(), String> {
+    fn detect(&mut self, adopt: bool) -> Result<(), String> {
         let cameras = self.backend.read()?;
         let mut names = std::collections::BTreeSet::new();
         if cameras
@@ -102,7 +103,7 @@ impl<B: Backend> Cameras<B> {
             return Err("Ambiguous camera identity".into());
         }
         self.cameras = cameras;
-        let mut saved = match fs::read_to_string(&self.path) {
+        let (mut saved, managed) = match fs::read_to_string(&self.path) {
             Ok(text) => {
                 let config: Config = toml::from_str(&text)
                     .map_err(|e| format!("Invalid camera configuration: {e}"))?;
@@ -114,21 +115,18 @@ impl<B: Backend> Cameras<B> {
                 {
                     return Err("Invalid camera configuration".into());
                 }
-                config.cameras
+                (config.cameras, true)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Default::default(), false),
             Err(e) => return Err(e.to_string()),
         };
         let before = saved.clone();
         for camera in &self.cameras {
             let prefs = saved.entry(camera.name.clone()).or_default();
-            for (field, control) in &camera.controls {
-                if control.writable {
-                    prefs.entry(field.clone()).or_insert(control.value);
-                }
-            }
+            Self::observed_preferences(camera, prefs, adopt)?;
         }
-        if self.path.try_exists().map_err(|e| e.to_string())? && saved != before {
+        if managed && adopt && saved != before {
+            self.saved = before;
             self.save(saved)?;
         } else {
             self.saved = saved;
@@ -136,8 +134,30 @@ impl<B: Backend> Cameras<B> {
         }
         Ok(())
     }
+    fn observed_preferences(
+        camera: &Camera,
+        preferences: &mut BTreeMap<String, f64>,
+        adopt: bool,
+    ) -> Result<(), String> {
+        for (field, control) in &camera.controls {
+            if !control.writable || !FIELDS.contains(&field.as_str()) {
+                continue;
+            }
+            control
+                .validate(control.value)
+                .map_err(|_| format!("Invalid detected {field} for camera {}", camera.name))?;
+            let saved = preferences.entry(field.clone()).or_insert(control.value);
+            if adopt && (*saved - control.value).abs() > VALUE_TOLERANCE {
+                *saved = control.value;
+            }
+        }
+        Ok(())
+    }
     pub fn refresh(&mut self) -> Result<(), String> {
-        let result = self.detect();
+        self.refresh_with_adoption(true)
+    }
+    fn refresh_with_adoption(&mut self, adopt: bool) -> Result<(), String> {
+        let result = self.detect(adopt);
         self.error = result.as_ref().err().cloned();
         result
     }
@@ -152,10 +172,13 @@ impl<B: Backend> Cameras<B> {
 
     fn conflicts(&self, camera: &Camera) -> bool {
         camera.controls.iter().any(|(field, c)| {
-            self.saved
-                .get(&camera.name)
-                .and_then(|p| p.get(field))
-                .is_some_and(|v| (v - c.value).abs() > 0.0001)
+            c.writable
+                && c.validate(c.value).is_ok()
+                && self
+                    .saved
+                    .get(&camera.name)
+                    .and_then(|p| p.get(field))
+                    .is_some_and(|v| (v - c.value).abs() > VALUE_TOLERANCE)
         })
     }
     pub fn state(&self) -> Value {
@@ -182,10 +205,9 @@ impl<B: Backend> Cameras<B> {
             .find(|c| c.name == camera.name && c.serial == camera.serial)
             .ok_or("Camera disconnected during the change")?;
         if values.iter().any(|(field, v)| {
-            observed
-                .controls
-                .get(field)
-                .is_none_or(|c| (c.value - v).abs() > 0.0001)
+            observed.controls.get(field).is_none_or(|c| {
+                c.validate(c.value).is_err() || (c.value - v).abs() > VALUE_TOLERANCE
+            })
         }) {
             return Err("Camera readback did not match the requested change".into());
         }
@@ -246,7 +268,7 @@ impl<B: Backend> Cameras<B> {
             if !["system", "settings"].contains(&source) {
                 return Err("InvalidArgument:Use system or settings".into());
             }
-            s.refresh()?;
+            s.refresh_with_adoption(false)?;
             let camera = s
                 .cameras
                 .iter()
@@ -265,15 +287,7 @@ impl<B: Backend> Cameras<B> {
                 s.apply(&camera, values)
             } else {
                 let mut saved = s.saved.clone();
-                saved.insert(
-                    name.into(),
-                    camera
-                        .controls
-                        .iter()
-                        .filter(|(_, c)| c.writable)
-                        .map(|(k, c)| (k.clone(), c.value))
-                        .collect(),
-                );
+                Self::observed_preferences(&camera, saved.entry(name.into()).or_default(), true)?;
                 s.save(saved)
             }
         })
@@ -346,31 +360,69 @@ mod tests {
         (dir, manager)
     }
     #[test]
-    fn initializes_without_writes_and_resolves_both_ways() {
+    fn adopts_managed_camera_values_without_device_writes() {
         let (_dir, mut m) = setup();
         m.refresh().unwrap();
+        assert!(!m.path.exists());
         m.manage().unwrap();
-        assert_eq!(m.backend.writes, 0);
+        let mut saved = m.saved.clone();
+        saved
+            .get_mut("camera")
+            .unwrap()
+            .insert("contrast".into(), 6.);
+        saved.insert(
+            "unplugged".into(),
+            BTreeMap::from([("sharpness".into(), 8.)]),
+        );
+        m.save(saved).unwrap();
         m.backend.cameras[0]
             .controls
             .get_mut("brightness")
             .unwrap()
             .value = 4.;
         m.refresh().unwrap();
-        assert!(m.conflicts(&m.cameras[0]));
-        assert_eq!(m.saved["camera"]["brightness"], 2.);
-        m.resolve("camera", "system").unwrap();
+        assert!(!m.conflicts(&m.cameras[0]));
+        assert_eq!(m.backend.writes, 0);
         assert_eq!(m.saved["camera"]["brightness"], 4.);
+        assert_eq!(m.saved["camera"]["contrast"], 6.);
+        assert_eq!(m.saved["unplugged"]["sharpness"], 8.);
+        let persisted: Config = toml::from_str(&fs::read_to_string(&m.path).unwrap()).unwrap();
+        assert_eq!(persisted.cameras, m.saved);
+    }
+    #[test]
+    fn can_explicitly_apply_saved_values_and_reset_controls() {
+        let (_dir, mut m) = setup();
+        m.manage().unwrap();
         m.backend.cameras[0]
             .controls
             .get_mut("brightness")
             .unwrap()
             .value = 7.;
         m.resolve("camera", "settings").unwrap();
-        assert_eq!(m.cameras[0].controls["brightness"].value, 4.);
+        assert_eq!(m.cameras[0].controls["brightness"].value, 2.);
         m.set("cameras.reset", r#"{"camera":"camera","serial":1}"#)
             .unwrap();
         assert_eq!(m.saved["camera"]["brightness"], 5.);
+    }
+    #[test]
+    fn invalid_or_read_only_readback_preserves_saved_values() {
+        let (_dir, mut m) = setup();
+        m.manage().unwrap();
+        let original = fs::read(&m.path).unwrap();
+        m.backend.cameras[0]
+            .controls
+            .get_mut("brightness")
+            .unwrap()
+            .value = 10.5;
+        assert!(m.refresh().is_err());
+        assert!(m.state()["error"].is_string());
+        let control = m.backend.cameras[0].controls.get_mut("brightness").unwrap();
+        control.value = 4.;
+        control.writable = false;
+        m.refresh().unwrap();
+        assert!(!m.conflicts(&m.cameras[0]));
+        assert_eq!(fs::read(&m.path).unwrap(), original);
+        assert_eq!(m.backend.writes, 0);
     }
     #[test]
     fn rejects_stale_identity_unsupported_fields_and_bad_values() {
@@ -391,7 +443,9 @@ mod tests {
     }
     #[test]
     fn readback_detection_and_persistence_failures_preserve_saved_values() {
-        let (dir, mut m) = setup();
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_dir, mut m) = setup();
         m.refresh().unwrap();
         m.manage().unwrap();
         let original = fs::read(&m.path).unwrap();
@@ -413,12 +467,19 @@ mod tests {
         fs::write(&m.path, "invalid").unwrap();
         assert!(m.refresh().is_err());
         assert_eq!(m.saved["camera"]["brightness"], 2.);
-        fs::write(&m.path, original).unwrap();
+        fs::write(&m.path, &original).unwrap();
+        fs::set_permissions(&m.path, fs::Permissions::from_mode(0o444)).unwrap();
+        m.backend.cameras[0]
+            .controls
+            .get_mut("brightness")
+            .unwrap()
+            .value = 6.;
+        assert!(m.refresh().is_err());
+        assert_eq!(fs::read(&m.path).unwrap(), original);
+        assert_eq!(m.saved["camera"]["brightness"], 2.);
+        fs::set_permissions(&m.path, fs::Permissions::from_mode(0o600)).unwrap();
         m.refresh().unwrap();
-        fs::remove_file(&m.path).unwrap();
-        fs::create_dir(&m.path).unwrap();
-        assert!(m.resolve("camera", "system").is_err());
-        assert!(dir.path().exists());
+        assert_eq!(m.saved["camera"]["brightness"], 6.);
     }
     #[test]
     fn unplugged_devices_keep_saved_preferences() {

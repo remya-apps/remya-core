@@ -182,7 +182,7 @@ impl Backend for RealNm {
                 .get::<(Settings,)>()
                 .ok_or("Invalid connection settings")?
                 .0;
-            if let Some(profile) = profile(path, props, &settings) {
+            if let Some(profile) = profile(path, props, &settings)? {
                 profiles.push(profile);
             }
         }
@@ -288,6 +288,7 @@ impl Backend for RealNm {
             .as_ref()
             .and_then(|path| objects.get(path)?.get(ACTIVE))
             .and_then(|props| string(props, "Uuid"));
+        let connectivity_check_enabled = number(manager, "ConnectivityCheckEnabled");
         Ok(crate::finish_snapshot(Snapshot {
             connectivity: match number::<u32>(manager, "Connectivity").unwrap_or(0) {
                 1 => "none",
@@ -297,10 +298,9 @@ impl Backend for RealNm {
                 _ => "unknown",
             }
             .into(),
-            connectivity_check_available: number(manager, "ConnectivityCheckAvailable")
-                .unwrap_or(false),
-            connectivity_check_enabled: number(manager, "ConnectivityCheckEnabled")
-                .unwrap_or(false),
+            connectivity_check_available: connectivity_check_enabled.is_some()
+                && number(manager, "ConnectivityCheckAvailable").unwrap_or(false),
+            connectivity_check_enabled,
             wifi_backend: wifi_backend().into(),
             dns_mode: read_call(
                 &bus,

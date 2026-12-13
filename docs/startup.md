@@ -69,16 +69,17 @@ and an `[enabled]` table mapping filenames to booleans. Unknown fields, invalid
 IDs and unsupported versions are rejected without overwriting the file.
 
 Unmanaged detection observes actual enabled states without saving. Manage, Set
-or Resolve starts management; detection never applies defaults.
-Refresh compares only shared IDs: changed enabled states create explicit conflicts,
-with both values retained. The entry set is excluded: additions are adopted and
-removals dropped automatically because Settings cannot recreate a deleted file's
-content. Both resolutions use the feature manager: Use system configuration
-saves readback; Apply Settings configuration writes each differing saved value,
-verifies it, then saves. Writes are blocked during conflict. Detection, write,
-readback and persistence failures remain visible and preserve the last valid
-saved snapshot. A partial failed application can leave system entries changed;
-the next read exposes any remaining conflicts for explicit resolution.
+or Resolve starts management. A managed refresh saves detected enabled-state
+changes, records additions and removes deleted IDs from the snapshot. Refresh
+writes only `startup.toml`. If an entry is skipped because it cannot be read or
+parsed, its last saved enabled state is retained.
+
+Explicit Resolve uses the same manager. Use system configuration saves live
+readback. Apply Settings configuration can restore differing saved values
+that a refresh has yet to adopt, verifying readback before saving. Detection,
+write, readback and persistence failures remain visible and preserve the last
+valid saved snapshot. If adoption fails, the state also reports any remaining
+differences between detected and saved enabled values.
 
 ## Runtime observations
 

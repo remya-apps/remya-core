@@ -67,15 +67,14 @@ fn expanded(text: &str) -> String {
         .collect()
 }
 pub fn read(text: &str) -> Result<Timeouts, String> {
-    let expanded = expanded(text);
-    let text = expanded.as_str();
+    let config = expanded(text);
     let mut screen = None;
     let mut sleep = None;
-    if text.lines().any(|l| l.trim().starts_with("source")) {
+    if config.lines().any(|l| l.trim().starts_with("source")) {
         return Err("Included hypridle configurations cannot be edited safely".into());
     }
-    if text.contains("on-timeout = $suspend_cmd") {
-        let definitions = text
+    if config.contains("on-timeout = $suspend_cmd") {
+        let definitions = config
             .lines()
             .filter_map(|l| l.trim().strip_prefix("$suspend_cmd ="))
             .map(str::trim)
@@ -91,8 +90,9 @@ pub fn read(text: &str) -> Result<Timeouts, String> {
             return Err("Cannot prove suspend command safe".into());
         }
     }
-    for (_, _, block) in listeners(text)? {
-        if let Some(kind) = target(block) {
+    for (_, _, original) in listeners(text)? {
+        let block = expanded(original);
+        if let Some(kind) = target(&block) {
             let slot = match kind {
                 "screen" => &mut screen,
                 _ => &mut sleep,
@@ -107,15 +107,21 @@ pub fn read(text: &str) -> Result<Timeouts, String> {
             if values.len() != 1 {
                 return Err("Expected one timeout".into());
             }
-            *slot = Some(
-                values[0]
-                    .split('#')
-                    .next()
-                    .unwrap()
-                    .trim()
-                    .parse::<u32>()
-                    .map_err(|e| e.to_string())?,
-            );
+            let timeout = values[0]
+                .split('#')
+                .next()
+                .unwrap()
+                .trim()
+                .parse::<u32>()
+                .map_err(|e| e.to_string())?;
+            let disabled = original
+                .lines()
+                .filter(|line| line.starts_with(DISABLED))
+                .count();
+            if disabled != 0 && disabled != original.lines().count() {
+                return Err(format!("Partially disabled {kind} listener"));
+            }
+            *slot = Some(if disabled == 0 { timeout } else { 0 });
         }
     }
     Ok(Timeouts {
@@ -352,6 +358,11 @@ mod regression_tests {
             original
         );
         assert!(read(&format!("source = another.conf\n{original}")).is_err());
+        assert_eq!(
+            read(&off.replace("timeout = 0", "timeout = 60")).unwrap(),
+            Timeouts::default()
+        );
+        assert!(read(&off.replacen(DISABLED, "", 1)).is_err());
     }
 
     #[test]

@@ -18,7 +18,7 @@ pub trait Desktop: Send {
     fn active_images(&self) -> Result<BTreeMap<String, String>, String>;
     fn layers(&self) -> Result<Value, String>;
     fn reload_units(&self) -> Result<(), String>;
-    fn unit_enabled(&self) -> bool;
+    fn unit_enabled(&self) -> Result<bool, String>;
     fn unit_active(&self) -> bool;
     fn start_unit(&self) -> Result<(), String>;
     fn stop_unit(&self) -> Result<(), String>;
@@ -162,8 +162,19 @@ impl Desktop for RealDesktop {
     fn reload_units(&self) -> Result<(), String> {
         systemctl(&["daemon-reload"]).map(|_| ())
     }
-    fn unit_enabled(&self) -> bool {
-        systemctl_status(&["is-enabled", UNIT], "enabled")
+    fn unit_enabled(&self) -> Result<bool, String> {
+        let reply = systemctl(&[
+            "show",
+            "--property=LoadState",
+            "--property=UnitFileState",
+            UNIT,
+        ])?;
+        let property = |key: &str| reply.lines().find_map(|line| line.strip_prefix(key));
+        match (property("LoadState="), property("UnitFileState=")) {
+            (Some("loaded"), Some("enabled")) => Ok(true),
+            (Some("loaded"), Some("disabled")) | (Some("not-found"), Some("")) => Ok(false),
+            _ => Err("The video background unit's enabled state could not be detected".into()),
+        }
     }
     fn unit_active(&self) -> bool {
         systemctl_status(&["is-active", UNIT], "active")

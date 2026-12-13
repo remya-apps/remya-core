@@ -114,7 +114,7 @@ fn generator_filters_and_desktop_components() {
             ("kde.desktop".into(), true)
         ])
     );
-    assert_eq!(m.skipped_invalid, 1);
+    assert_eq!(m.state()["skipped_invalid"], 1);
 }
 #[test]
 fn enable_disable_overrides_preserve_data_and_remove_only_equal_copies() {
@@ -265,35 +265,62 @@ fn ids_payloads_and_symlink_writes_are_rejected() {
     assert!(!load(&system).unwrap().has_key(GROUP, "Hidden").unwrap());
 }
 #[test]
-fn reconciliation_initialization_conflicts_resolutions_and_adoption() {
+fn managed_refresh_adopts_enabled_state_and_inventory_without_host_writes() {
     let (_temp, mut m) = setup();
     let first = put(&m, false, "a.desktop", "");
     assert!(!m.config.exists());
     m.refresh().unwrap();
+    assert!(!m.config.exists());
     m.manage().unwrap();
     assert_eq!(m.saved, Some(m.system.clone()));
-    fs::write(&first, desktop("a.desktop", "Hidden=true\n")).unwrap();
+    let changed = desktop("a.desktop", "Hidden=true\n");
+    fs::write(&first, &changed).unwrap();
     m.refresh().unwrap();
-    let before = fs::read(&m.config).unwrap();
-    assert!(m.state()["conflict"].as_bool().unwrap());
-    assert_eq!(
-        m.state()["conflicts"][0],
-        json!({"id":"a.desktop","name":"a.desktop","saved":true,"system":false})
-    );
-    for id in IDS {
-        assert!(m.set(id, "{}").unwrap_err().starts_with("Conflict:"));
-    }
-    assert_eq!(fs::read(&m.config).unwrap(), before);
-    m.resolve("settings").unwrap();
-    assert!(m.system["a.desktop"]);
-    fs::write(&first, desktop("a.desktop", "Hidden=true\n")).unwrap();
-    m.resolve("system").unwrap();
     assert!(!m.saved.as_ref().unwrap()["a.desktop"]);
+    assert_eq!(fs::read_to_string(&first).unwrap(), changed);
+    assert_eq!(m.state()["conflict"], false);
+    assert_eq!(m.state()["conflicts"], json!([]));
+    assert_eq!(m.load_saved().unwrap(), m.saved);
     put(&m, false, "b.desktop", "");
     fs::remove_file(first).unwrap();
     m.refresh().unwrap();
     assert_eq!(m.saved, Some(BTreeMap::from([("b.desktop".into(), true)])));
     assert!(!m.state()["conflict"].as_bool().unwrap());
+}
+
+#[test]
+fn invalid_desktop_entry_keeps_its_last_known_enabled_state() {
+    let (_temp, mut m) = setup();
+    let first = put(&m, false, "a.desktop", "");
+    let second = put(&m, false, "b.desktop", "");
+    m.manage().unwrap();
+    fs::write(&first, desktop("a.desktop", "Hidden=unknown\n")).unwrap();
+    fs::write(&second, desktop("b.desktop", "Hidden=true\n")).unwrap();
+    m.refresh().unwrap();
+    assert_eq!(m.state()["skipped_invalid"], 1);
+    assert_eq!(m.state()["system"], json!({"b.desktop":false}));
+    assert_eq!(
+        m.state()["saved"],
+        json!({"a.desktop":true,"b.desktop":false})
+    );
+    assert_eq!(m.load_saved().unwrap(), m.saved);
+    fs::write(&first, desktop("a.desktop", "Hidden=true\n")).unwrap();
+    m.refresh().unwrap();
+    assert_eq!(m.state()["skipped_invalid"], 0);
+    assert_eq!(
+        m.state()["saved"],
+        json!({"a.desktop":false,"b.desktop":false})
+    );
+}
+
+#[test]
+fn explicit_restore_applies_saved_state_before_a_refresh_adopts_differences() {
+    let (_temp, mut m) = setup();
+    put(&m, false, "a.desktop", "");
+    m.manage().unwrap();
+    put(&m, false, "a.desktop", "Hidden=true\n");
+    m.resolve("settings").unwrap();
+    assert!(m.system["a.desktop"]);
 }
 fn fail_write(_: &Path, _: &[u8]) -> Result<(), String> {
     Err("Injected write failure".into())
@@ -331,7 +358,7 @@ fn invalid_config_detection_and_write_failures_retain_last_valid_saved() {
     put(&m, false, "a.desktop", "Hidden=true\n");
     assert!(m.resolve("settings").is_err());
     assert_eq!(fs::read(&m.config).unwrap(), valid);
-    // A persistence failure after readback still keeps the old saved map and a conflict.
+    // A failed adoption preserves the old saved map and the changed desktop entry.
     m.writer = |path, bytes| {
         if path.file_name().unwrap() == "startup.toml" {
             fail_write(path, bytes)
@@ -339,8 +366,24 @@ fn invalid_config_detection_and_write_failures_retain_last_valid_saved() {
             atomic_write(path, bytes)
         }
     };
-    assert!(m.resolve("system").is_err());
+    let changed = fs::read(m.dirs().unwrap().user.join("a.desktop")).unwrap();
+    assert!(m.refresh().is_err());
+    assert_eq!(m.state()["error"], "Injected write failure");
+    assert_eq!(m.state()["conflict"], true);
+    assert_eq!(
+        m.state()["conflicts"][0],
+        json!({"id":"a.desktop","name":"a.desktop","saved":true,"system":false})
+    );
+    assert_eq!(
+        fs::read(m.dirs().unwrap().user.join("a.desktop")).unwrap(),
+        changed
+    );
+    assert_eq!(fs::read(&m.config).unwrap(), valid);
     assert_eq!(m.saved, saved);
+    m.writer = atomic_write;
+    m.refresh().unwrap();
+    assert!(!m.saved.as_ref().unwrap()["a.desktop"]);
+    assert_eq!(m.state()["conflict"], false);
     let (_fresh_temp, mut fresh) = setup();
     fresh.writer = fail_write;
     fresh.refresh().unwrap();
@@ -515,7 +558,7 @@ fn hidden_user_overrides_merge_filters_with_user_keys_winning() {
     assert_eq!(m.system, BTreeMap::from([("wins.desktop".into(), false)]));
     assert_eq!(m.entries[0].name, "Custom name");
     assert_eq!(m.entries[0].comment, "Custom comment");
-    assert_eq!(m.skipped_invalid, 0);
+    assert_eq!(m.state()["skipped_invalid"], 0);
 }
 
 #[test]

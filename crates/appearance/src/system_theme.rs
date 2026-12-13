@@ -163,7 +163,7 @@ fn gtk_mode(settings: &glib::KeyFile, gtk4: bool) -> Option<SystemThemeMode> {
     }
 }
 
-fn read_context(context: &Context) -> Result<SystemThemeState, String> {
+fn read_context(context: &Context) -> Result<(SystemThemeState, Option<SystemThemeMode>), String> {
     let mut mode = None;
     let mut targets = vec![];
     if let Some(settings) = &context.gnome {
@@ -196,7 +196,12 @@ fn read_context(context: &Context) -> Result<SystemThemeState, String> {
             "GNOME settings schema is not installed",
         ));
     }
-    for (name, toolkit, is_gtk4) in [("GTK 3", "gtk-3.0", false), ("GTK 4", "gtk-4.0", true)] {
+    let mut gtk_modes = [None; 2];
+    for (index, (name, toolkit, is_gtk4)) in
+        [("GTK 3", "gtk-3.0", false), ("GTK 4", "gtk-4.0", true)]
+            .into_iter()
+            .enumerate()
+    {
         if is_gtk4 && !context.gtk4 {
             targets.push(result(
                 name,
@@ -207,12 +212,17 @@ fn read_context(context: &Context) -> Result<SystemThemeState, String> {
         }
         let settings = gtk_settings(context, toolkit)?;
         let detected = gtk_mode(&settings, is_gtk4);
-        mode = mode.or(detected);
+        gtk_modes[index] = detected;
         let detail = detected
             .map(|value| format!("{} preference", value.name()))
             .unwrap_or_else(|| "No explicit user color preference".into());
         targets.push(result(name, ThemeTargetStatus::Detected, detail));
     }
+    let explicit = mode.or(match gtk_modes {
+        [Some(first), Some(second)] if first != second => None,
+        [first, second] => first.or(second),
+    });
+    mode = mode.or(gtk_modes[0]).or(gtk_modes[1]);
     if mode.is_none()
         && let Some(settings) = &context.gnome
         && settings
@@ -227,7 +237,7 @@ fn read_context(context: &Context) -> Result<SystemThemeState, String> {
         });
     }
     targets.extend(context.environment.read()?);
-    Ok(SystemThemeState { mode, targets })
+    Ok((SystemThemeState { mode, targets }, explicit))
 }
 
 fn theme_exists(name: &str, roots: &[PathBuf]) -> bool {
@@ -603,7 +613,9 @@ pub struct DesktopTheme {
     path: PathBuf,
     saved: Option<SystemThemeMode>,
     system: SystemThemeState,
+    detected: Option<SystemThemeMode>,
     error: Option<String>,
+    write_error: Option<String>,
 }
 
 impl DesktopTheme {
@@ -615,26 +627,46 @@ impl DesktopTheme {
                 mode: None,
                 targets: vec![],
             },
+            detected: None,
             error: None,
+            write_error: None,
         }
     }
 
-    fn read(&mut self, context: &Context) -> Result<(), String> {
-        self.system = read_context(context)?;
-        self.saved = read_optional(&self.path)?
-            .map(|bytes| {
-                let text = std::str::from_utf8(&bytes).map_err(|error| error.to_string())?;
+    fn read(&mut self, context: &Context) -> Result<Option<String>, String> {
+        (self.system, self.detected) = read_context(context)?;
+        let original = read_optional(&self.path)?
+            .map(String::from_utf8)
+            .transpose()
+            .map_err(|error| format!("{}: {error}", self.path.display()))?;
+        self.saved = original
+            .as_deref()
+            .map(|text| {
                 toml::from_str::<Snapshot>(text)
                     .map(|snapshot| snapshot.mode)
                     .map_err(|error| format!("{}: {error}", self.path.display()))
             })
             .transpose()?;
-        Ok(())
+        Ok(original)
     }
 
     pub fn refresh(&mut self) {
-        let result = Context::current().and_then(|context| self.read(&context));
+        let result = Context::current().and_then(|context| self.refresh_with(&context));
         self.error = result.err();
+    }
+
+    fn refresh_with(&mut self, context: &Context) -> Result<(), String> {
+        let original = self.read(context)?;
+        if let (Some(original), Some(saved), Some(detected)) = (original, self.saved, self.detected)
+            && saved != detected
+            && self.write_error.is_none()
+        {
+            let updated =
+                toml::to_string(&Snapshot { mode: detected }).map_err(|error| error.to_string())?;
+            FileChange::replace_text(&self.path, &original, updated)?;
+            self.saved = Some(detected);
+        }
+        Ok(())
     }
 
     pub fn system(&self) -> &SystemThemeState {
@@ -646,8 +678,8 @@ impl DesktopTheme {
         json!({
             "saved": self.saved,
             "system": live,
-            "conflict": matches!((self.saved, live), (Some(saved), Some(live)) if saved != live),
-            "error": self.error,
+            "conflict": matches!((self.saved, self.detected), (Some(saved), Some(detected)) if saved != detected),
+            "error": self.error.as_ref().or(self.write_error.as_ref()),
             "targets": self.system.targets,
         })
     }
@@ -668,9 +700,18 @@ impl DesktopTheme {
     }
 
     fn apply_with(&mut self, context: &Context, mode: SystemThemeMode) -> Result<Value, String> {
-        self.system = apply_context(context, mode, Some(&self.path))?;
+        self.system = match apply_context(context, mode, Some(&self.path)) {
+            Ok(system) => system,
+            Err(error) => {
+                let _ = self.read(context);
+                self.write_error = Some(error.clone());
+                return Err(error);
+            }
+        };
+        self.detected = Some(mode);
         self.saved = Some(mode);
         self.error = None;
+        self.write_error = None;
         Ok(self.state())
     }
 
@@ -687,6 +728,7 @@ impl DesktopTheme {
                 snapshot_change(&self.path, mode)?.apply()?;
                 self.saved = Some(mode);
                 self.error = None;
+                self.write_error = None;
                 Ok(self.state())
             }
             "settings" => self.apply_with(

@@ -175,10 +175,15 @@ pub(super) fn mac_of(section: Option<&Props>) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn profile(path: &str, props: &Props, settings: &Settings) -> Option<Profile> {
-    let connection = settings.get("connection")?;
+pub(super) fn profile(
+    path: &str,
+    props: &Props,
+    settings: &Settings,
+) -> Result<Option<Profile>, String> {
+    let incomplete = || format!("Incomplete NetworkManager settings for {path}");
+    let connection = settings.get("connection").ok_or_else(incomplete)?;
     let wireless = settings.get(WIFI_SETTING);
-    let kind = match string(connection, "type")?.as_str() {
+    let kind = match string(connection, "type").ok_or_else(incomplete)?.as_str() {
         WIFI_SETTING if wireless.and_then(|w| string(w, "mode")).as_deref() == Some("ap") => {
             "hotspot"
         }
@@ -186,10 +191,14 @@ pub(super) fn profile(path: &str, props: &Props, settings: &Settings) -> Option<
         ETHERNET_SETTING => "ethernet",
         "vpn" => "vpn",
         "wireguard" => "wireguard",
-        _ => return None,
+        _ => return Ok(None),
     };
     let raw = match wireless {
-        Some(w) => w.get("ssid")?.get::<Vec<u8>>()?,
+        Some(w) => w
+            .get("ssid")
+            .and_then(|v| v.get::<Vec<u8>>())
+            .ok_or_else(incomplete)?,
+        None if kind == "wifi" => return Err(incomplete()),
         None => vec![],
     };
     let security = settings
@@ -197,10 +206,10 @@ pub(super) fn profile(path: &str, props: &Props, settings: &Settings) -> Option<
         .and_then(|s| string(s, "key-mgmt"));
     let flags = number::<u32>(props, "Flags").unwrap_or(0);
     let ssid = String::from_utf8_lossy(&raw).into_owned();
-    Some(Profile {
+    Ok(Some(Profile {
         path: path.to_owned(),
-        uuid: string(connection, "uuid")?,
-        name: string(connection, "id")?,
+        uuid: string(connection, "uuid").ok_or_else(incomplete)?,
+        name: string(connection, "id").ok_or_else(incomplete)?,
         kind: kind.into(),
         interface: string(connection, "interface-name"),
         vpn_type: settings
@@ -236,5 +245,5 @@ pub(super) fn profile(path: &str, props: &Props, settings: &Settings) -> Option<
         // Unsaved and externally generated profiles.
         unsaved: flags & 1 != 0,
         read_only: flags & 8 != 0 || number(connection, "read-only").unwrap_or(false),
-    })
+    }))
 }

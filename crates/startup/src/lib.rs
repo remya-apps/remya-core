@@ -5,7 +5,7 @@ use remya_display::atomic_write;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -249,7 +249,7 @@ pub struct Startup<S: Systemd> {
     entries: Vec<Entry>,
     session_autostart: Option<bool>,
     status_error: Option<String>,
-    skipped_invalid: usize,
+    undetected: BTreeSet<String>,
     read_error: Option<String>,
     operation_error: Option<String>,
 }
@@ -266,7 +266,7 @@ impl<S: Systemd> Startup<S> {
             entries: vec![],
             session_autostart: None,
             status_error: None,
-            skipped_invalid: 0,
+            undetected: BTreeSet::new(),
             read_error: None,
             operation_error: None,
         }
@@ -278,12 +278,14 @@ impl<S: Systemd> Startup<S> {
         let dirs = self.dirs()?;
         let files = dirs.files()?;
         let mut entries = vec![];
-        let mut skipped = 0;
+        let mut undetected = BTreeSet::new();
         for (id, path) in files {
             match entry(dirs, &id, path) {
                 Ok(Some(entry)) => entries.push(entry),
                 Ok(None) => (),
-                Err(_) => skipped += 1,
+                Err(_) => {
+                    undetected.insert(id);
+                }
             }
         }
         entries.sort_by_cached_key(|e| (e.name.to_lowercase(), e.id.clone()));
@@ -309,7 +311,7 @@ impl<S: Systemd> Startup<S> {
         }
         self.system = entries.iter().map(|e| (e.id.clone(), e.enabled)).collect();
         self.entries = entries;
-        self.skipped_invalid = skipped;
+        self.undetected = undetected;
         Ok(())
     }
     fn persist(&self, enabled: &Enabled) -> Result<(), String> {
@@ -320,42 +322,48 @@ impl<S: Systemd> Startup<S> {
         .map_err(|e| e.to_string())?;
         (self.writer)(&self.config, text.as_bytes())
     }
+    fn load_saved(&self) -> Result<Option<Enabled>, String> {
+        let text = match fs::read_to_string(&self.config) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("Cannot read startup configuration: {e}")),
+        };
+        let c: Config =
+            toml::from_str(&text).map_err(|e| format!("Invalid startup configuration: {e}"))?;
+        if c.version != 1 {
+            return Err("Unsupported startup configuration version".into());
+        }
+        for id in c.enabled.keys() {
+            validate_id(id)?;
+        }
+        Ok(Some(c.enabled))
+    }
+    fn observed(&self) -> Enabled {
+        let mut observed = self.system.clone();
+        if let Some(saved) = &self.saved {
+            for id in &self.undetected {
+                if let Some(value) = saved.get(id) {
+                    observed.insert(id.clone(), *value);
+                }
+            }
+        }
+        observed
+    }
+    fn save_system(&mut self) -> Result<(), String> {
+        let observed = self.observed();
+        self.persist(&observed)?;
+        self.saved = Some(observed);
+        Ok(())
+    }
     pub fn refresh(&mut self) -> Result<(), String> {
         let result = (|| {
             self.discover()?;
-            let loaded = match fs::read_to_string(&self.config) {
-                Ok(text) => {
-                    let c: Config = toml::from_str(&text)
-                        .map_err(|e| format!("Invalid startup configuration: {e}"))?;
-                    if c.version != 1 {
-                        return Err("Unsupported startup configuration version".into());
-                    }
-                    for id in c.enabled.keys() {
-                        validate_id(id)?;
-                    }
-                    Some(c.enabled)
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(format!("Cannot read startup configuration: {e}")),
-            };
-            let adopted = self
-                .system
-                .iter()
-                .map(|(id, system)| {
-                    (
-                        id.clone(),
-                        loaded
-                            .as_ref()
-                            .and_then(|m| m.get(id))
-                            .copied()
-                            .unwrap_or(*system),
-                    )
-                })
-                .collect();
-            if loaded.is_some() && loaded.as_ref() != Some(&adopted) {
-                self.persist(&adopted)?;
+            self.saved = self.load_saved()?;
+            let observed = self.observed();
+            if self.saved.is_some() && self.saved.as_ref() != Some(&observed) {
+                self.persist(&observed)?;
             }
-            self.saved = Some(adopted);
+            self.saved = Some(observed);
             Ok(())
         })();
         self.read_error = result.as_ref().err().cloned();
@@ -390,7 +398,7 @@ impl<S: Systemd> Startup<S> {
             "writable":self.saved.is_some() && self.read_error.is_none(), "entries":self.entries,
             "saved":self.saved,"system":self.system,"conflict":!conflicts.is_empty(),"conflicts":conflicts,
             "session_autostart":self.session_autostart,"status_error":self.status_error,
-            "skipped_invalid":self.skipped_invalid,"error":self.read_error.as_ref().or(self.operation_error.as_ref())})
+            "skipped_invalid":self.undetected.len(),"error":self.read_error.as_ref().or(self.operation_error.as_ref())})
     }
     pub fn candidates(&mut self, query: &str) -> Result<Value, String> {
         self.refresh()?;
@@ -561,11 +569,6 @@ impl<S: Systemd> Startup<S> {
     pub fn set(&mut self, setting: &str, text: &str) -> Result<Value, String> {
         let result = (|| {
             self.refresh()?;
-            if !self.conflicts().is_empty() {
-                return Err(
-                    "Conflict:Resolve saved and system startup apps before changing them".into(),
-                );
-            }
             match setting {
                 "startup.apps" => {
                     let c: Toggle = payload(text)?;
@@ -585,9 +588,7 @@ impl<S: Systemd> Startup<S> {
                 }
                 _ => return Err(invalid("Unknown startup setting")),
             }
-            self.persist(&self.system)?;
-            self.saved = Some(self.system.clone());
-            Ok(())
+            self.save_system()
         })();
         self.operation_error = result.as_ref().err().cloned();
         result.map(|()| self.state())
@@ -597,18 +598,25 @@ impl<S: Systemd> Startup<S> {
             if !["system", "settings"].contains(&source) {
                 return Err(invalid("Choose system or settings"));
             }
-            self.refresh()?;
-            if source == "settings" {
-                for conflict in self.conflicts() {
-                    self.set_enabled(
-                        conflict["id"].as_str().unwrap(),
-                        conflict["saved"].as_bool().unwrap(),
-                    )?;
+            self.discover()?;
+            self.saved = self.load_saved()?;
+            self.read_error = None;
+            if source == "settings"
+                && let Some(saved) = &self.saved
+            {
+                let changes: Vec<_> = self
+                    .system
+                    .iter()
+                    .filter_map(|(id, system)| {
+                        let value = *saved.get(id)?;
+                        (value != *system).then(|| (id.clone(), value))
+                    })
+                    .collect();
+                for (id, enabled) in changes {
+                    self.set_enabled(&id, enabled)?;
                 }
             }
-            self.persist(&self.system)?;
-            self.saved = Some(self.system.clone());
-            Ok(())
+            self.save_system()
         })();
         self.operation_error = result.as_ref().err().cloned();
         result.map(|()| self.state())

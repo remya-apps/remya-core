@@ -101,22 +101,31 @@ fn priority_and_mac_are_wifi_preferences_skipped_by_iwd() {
 }
 
 #[test]
-fn connectivity_check_is_reconciled_both_ways() {
-    let (fake, mut manager, _root) = setup();
+fn connectivity_check_adopts_concrete_values_and_retains_unknown_values() {
+    let (fake, mut manager, root) = setup();
     {
         let mut world = fake.0.lock().unwrap();
         world.snapshot.connectivity_check_available = true;
-        world.snapshot.connectivity_check_enabled = true;
+        world.snapshot.connectivity_check_enabled = Some(true);
     }
     manager.refresh().unwrap();
     manager.set(CONNECTIVITY_CHECK, "false").unwrap();
-    fake.0.lock().unwrap().snapshot.connectivity_check_enabled = true;
+    let path = root.path().join("network.toml");
+    let before = calls(&fake);
+    fake.0.lock().unwrap().snapshot.connectivity_check_enabled = Some(true);
     manager.refresh().unwrap();
-    let state = manager.state();
-    assert_eq!(state["conflicts"][0]["name"], "Internet connectivity check");
-    manager.resolve("settings").unwrap();
-    assert!(!fake.0.lock().unwrap().snapshot.connectivity_check_enabled);
-    fake.0.lock().unwrap().snapshot.connectivity_check_available = false;
+    assert_eq!(manager.state()["conflict"], false);
+    assert_eq!(calls(&fake), before);
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("connectivity_check = true"));
+    {
+        let mut world = fake.0.lock().unwrap();
+        world.snapshot.connectivity_check_available = false;
+        world.snapshot.connectivity_check_enabled = None;
+    }
+    manager.refresh().unwrap();
+    assert_eq!(manager.state()["connectivity_check_enabled"], Value::Null);
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
     assert!(
         manager
             .set(CONNECTIVITY_CHECK, "true")

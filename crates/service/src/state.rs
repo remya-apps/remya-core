@@ -260,7 +260,7 @@ impl State {
     pub fn refresh(&mut self) {
         self.appearance.refresh();
         self.theme_error = self.refresh_theme().err();
-        self.date_error = self.refresh_date().err();
+        let _ = self.refresh_date();
         let _ = self.hostname.refresh();
         let _ = self.default_apps.refresh();
         let _ = self.startup.refresh();
@@ -295,68 +295,6 @@ impl State {
     }
     pub fn accent_state(&self) -> Value {
         self.requests.background.lock().unwrap().accent_state()
-    }
-    fn refresh_date(&mut self) -> Result<clock::DateTimeState, String> {
-        let observed = clock::read_date_time()?;
-        let actual = prefs(&observed);
-        let file = self.date_file();
-        let loaded = load(&file)?;
-        let mut saved = actual.clone();
-        if let Some(value) = loaded.as_ref() {
-            if value["version"] != 1
-                || !value.is_object()
-                || value
-                    .as_object()
-                    .unwrap()
-                    .keys()
-                    .any(|k| !["version", "timezone", "ntp", "time_servers"].contains(&k.as_str()))
-            {
-                return Err("Invalid date/time configuration".into());
-            }
-            for (k, v) in value.as_object().unwrap() {
-                if k != "version" {
-                    saved[k] = v.clone();
-                }
-            }
-        }
-        let zone = saved["timezone"].as_str().ok_or("Invalid saved timezone")?;
-        if !clock::is_valid_timezone(zone)?
-            || !saved["ntp"].is_boolean()
-            || saved["time_servers"]
-                .as_array()
-                .is_none_or(|v| v.iter().any(|s| s.as_str().is_none()))
-        {
-            return Err("Invalid saved date/time preferences".into());
-        }
-        self.saved = saved;
-        self.set_date(&observed)?;
-        Ok(observed)
-    }
-    fn set_date(&mut self, state: &clock::DateTimeState) -> Result<(), String> {
-        let actual = prefs(state);
-        let mut map = serde_json::to_value(state).map_err(|e| e.to_string())?;
-        map["unix_micros"] = json!(state.unix_micros.to_string());
-        map["saved_timezone"] = self.saved["timezone"].clone();
-        map["saved"] = self.saved.clone();
-        map["conflict"] = json!(actual != self.saved);
-        map["restart_suggested"] = json!(self.restart_suggested);
-        self.date = map;
-        Ok(())
-    }
-    fn save_date(&mut self, state: clock::DateTimeState, keys: &[&str]) -> Result<Value, String> {
-        let values = prefs(&state);
-        let mut next = self.saved.clone();
-        for key in keys {
-            next[*key] = values[*key].clone();
-        }
-        let mut file = next.clone();
-        file["version"] = json!(1);
-        write(&self.date_file(), &file)?;
-        self.saved = next;
-        self.date_error = None;
-        self.date_reconcile_error = None;
-        self.set_date(&state)?;
-        Ok(self.date_state())
     }
     pub fn begin_authorization(&mut self) -> bool {
         if self.auth_attempted {

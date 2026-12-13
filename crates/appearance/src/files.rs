@@ -12,6 +12,19 @@ pub(crate) struct FileChange {
 }
 
 impl FileChange {
+    pub(crate) fn replace_text(path: &Path, original: &str, updated: String) -> Result<(), String> {
+        let change = Self::prepare_text(path, |current| {
+            if current != original {
+                return Err("The saved configuration changed during readback".into());
+            }
+            Ok(updated)
+        })?;
+        if change.permissions.readonly() {
+            return Err(format!("{} is read-only", path.display()));
+        }
+        change.apply()
+    }
+
     pub fn prepare(path: &Path, edits: &[(&str, Option<String>)]) -> Result<Self, String> {
         Self::prepare_group(path, "Settings", edits)
     }

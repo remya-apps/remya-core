@@ -106,7 +106,7 @@ impl<D: Desktop> BackgroundManager<D> {
             }
             return Ok(());
         }
-        if self.desktop.unit_enabled() || self.desktop.unit_active() {
+        if self.desktop.unit_enabled()? || self.desktop.unit_active() {
             self.desktop.stop_unit()?;
         }
         self.stop_players()?;
@@ -148,6 +148,7 @@ impl<D: Desktop> BackgroundManager<D> {
         // A video hides hyprpaper, so nothing blanks when it restarts underneath one.
         let leaving_video = previous.kind == "video" && next.kind == "image";
         let restart = next.kind == "image" && (required || (leaving_video && self.restart_pending));
+        let mut kind_attempted = false;
         let result = (|| {
             if file_changed {
                 self.write_hyprpaper(&next)?;
@@ -157,6 +158,7 @@ impl<D: Desktop> BackgroundManager<D> {
             } else if images_changed {
                 self.apply_images(&previous.images, &next.images)?;
             }
+            kind_attempted = true;
             self.apply_kind(&previous, &next)?;
             self.persist(&next)
         })();
@@ -169,6 +171,7 @@ impl<D: Desktop> BackgroundManager<D> {
                 };
                 if let Err(failure) = restored {
                     message = format!("{message}; hyprpaper.conf was not restored: {failure}");
+                    self.restore_failed = true;
                 }
             }
             let reverted = if restart {
@@ -180,18 +183,23 @@ impl<D: Desktop> BackgroundManager<D> {
             };
             if let Err(failure) = reverted {
                 message = format!("{message}; the previous image was not restored: {failure}");
+                self.restore_failed = true;
             }
-            if previous.kind != next.kind
+            if kind_attempted
+                && (previous.kind != next.kind
+                    || (previous.kind == "video" && previous.video != next.video))
                 && let Err(failure) = self.apply_kind(&next, &previous)
             {
                 message = format!("{message}; the previous background was not restored: {failure}");
+                self.restore_failed = true;
             }
-            let _ = self.refresh();
+            let _ = self.refresh_snapshot(false);
             self.operation_error = Some(message.clone());
             return Err(message);
         }
         self.restart_pending = next.kind == "video" && (required || self.restart_pending);
         self.saved = Some(next);
+        self.restore_failed = false;
         self.operation_error = None;
         let refreshed = self.refresh();
         self.collect_copies();

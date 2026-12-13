@@ -42,8 +42,8 @@ impl Desktop for FakeDesktop {
     fn reload_units(&self) -> Result<(), String> {
         Ok(())
     }
-    fn unit_enabled(&self) -> bool {
-        self.0.lock().unwrap().enabled
+    fn unit_enabled(&self) -> Result<bool, String> {
+        Ok(self.0.lock().unwrap().enabled)
     }
     fn unit_active(&self) -> bool {
         self.0.lock().unwrap().running
@@ -322,42 +322,73 @@ fn failed_application_restores_files_and_retains_the_saved_configuration() {
 }
 
 #[test]
-fn external_changes_conflict_and_both_resolutions_work() {
+fn external_wallpaper_changes_update_only_saved_preferences() {
     let mut s = setup(Some(WALLPAPER));
-    s.manager.refresh().unwrap();
     s.manager.manage().unwrap();
     let conf = s.root.path().join("hyprpaper.conf");
     let edited = WALLPAPER.replace("/old.png", "/edited.png");
     fs::write(&conf, &edited).unwrap();
     s.manager.refresh().unwrap();
-    assert_eq!(s.manager.state()["conflict"], true);
-    // Both values stay and writes wait for an explicit choice.
-    assert_eq!(s.manager.state()["saved"]["images"][0]["path"], "/old.png");
-    assert_eq!(
-        s.manager.state()["system"]["images"][0]["path"],
-        "/edited.png"
-    );
-    assert!(
-        s.manager
-            .set(SPLASH, "false")
-            .unwrap_err()
-            .starts_with("Conflict")
-    );
-
-    s.manager.resolve("settings").unwrap();
-    assert_eq!(s.manager.state()["conflict"], false);
-    assert!(file(&s, "hyprpaper.conf").contains("/old.png"));
-    assert_eq!(s.fake.0.lock().unwrap().active["DP-1"], "/old.png");
-
-    fs::write(&conf, &edited).unwrap();
-    s.manager.resolve("system").unwrap();
     assert_eq!(s.manager.state()["conflict"], false);
     assert_eq!(
         s.manager.state()["saved"]["images"][0]["path"],
         "/edited.png"
     );
-    assert!(file(&s, "hyprpaper.conf").contains("/edited.png"));
-    assert!(s.manager.resolve("other").is_err());
+    assert!(file(&s, "background.toml").contains("/edited.png"));
+    assert_eq!(file(&s, "hyprpaper.conf"), edited);
+    let fake = s.fake.0.lock().unwrap();
+    assert!(fake.applied.is_empty());
+    assert_eq!(fake.restarts, 0);
+}
+
+#[test]
+fn unobserved_video_and_disconnected_image_preferences_are_preserved() {
+    let text =
+        format!("{WALLPAPER}wallpaper {{\n    monitor = DP-3\n    path = /last-display.png\n}}\n");
+    let mut s = setup(Some(&text));
+    s.manager.manage().unwrap();
+    let mut saved = s.manager.saved.clone().unwrap();
+    saved.video = Some(Video {
+        path: "/remembered.mp4".into(),
+        fit: "fill".into(),
+        pause: "pause".into(),
+    });
+    s.manager.persist(&saved).unwrap();
+    let edited = WALLPAPER.replace("/old.png", "/edited.png");
+    fs::write(s.root.path().join("hyprpaper.conf"), &edited).unwrap();
+    s.fake.0.lock().unwrap().players = vec![
+        (7, ["mpvpaper", "DP-1", "/v.mp4"].map(String::from).to_vec()),
+        (8, ["mpvpaper", "DP-2", "/w.mp4"].map(String::from).to_vec()),
+    ];
+    s.manager.refresh().unwrap();
+    let saved: Saved = toml::from_str(&file(&s, "background.toml")).unwrap();
+    assert_eq!(saved.kind, "image");
+    assert_eq!(saved.video.unwrap().path, "/remembered.mp4");
+    assert_eq!(saved.images[0].path, "/edited.png");
+    assert_eq!(saved.images[1].path, "/last-display.png");
+}
+
+#[test]
+fn changed_managed_video_unit_updates_saved_video_without_restarting() {
+    let mut s = setup(Some(WALLPAPER));
+    s.manager.manage().unwrap();
+    let video = Video {
+        path: "/picked.mp4".into(),
+        fit: "fill".into(),
+        pause: "pause".into(),
+    };
+    let unit = video::render_unit(&video);
+    fs::write(s.manager.unit_path(), &unit).unwrap();
+    s.fake.0.lock().unwrap().enabled = true;
+
+    s.manager.refresh().unwrap();
+    let saved: Saved = toml::from_str(&file(&s, "background.toml")).unwrap();
+    assert_eq!(saved.kind, "video");
+    assert_eq!(saved.video, Some(video));
+    assert_eq!(s.manager.state()["conflict"], false);
+    assert!(!s.fake.0.lock().unwrap().running);
+    assert_eq!(fs::read_to_string(s.manager.unit_path()).unwrap(), unit);
+    assert_eq!(file(&s, "hyprpaper.conf"), WALLPAPER);
 }
 
 #[test]

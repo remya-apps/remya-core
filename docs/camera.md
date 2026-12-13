@@ -15,8 +15,8 @@ disables controls. Operation failures remain visible after automatic refreshes.
 
 Unmanaged reads observe actual values without saving. Manage, Set or Resolve
 starts management, atomically storing `cameras.toml` under the
-[system configuration root](xdg-layout.md). Startup/page reads retain saved and actual
-values and report per-camera conflicts. Resolve adopts actual values or applies
+[system configuration root](xdg-layout.md). Managed reads adopt validated values of supported writable controls.
+Unresolved differences are reported per camera. Resolve adopts actual values or applies
 saved values with validation/readback. Missing devices retain saved preferences;
 they are never automatically restored. Failed writes or persistence retain the
 previous saved values. Only present, supported controls participate in comparison.

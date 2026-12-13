@@ -1,7 +1,7 @@
 //! Reading and applying the cursor and icon selection across GNOME, GTK, XCursor,
 //! KDE, the shell environments and the running compositor.
 use super::catalog::Roots;
-use super::{CURSOR_SIZE, CURSOR_THEME, ICON_THEME};
+use super::{CURSOR_SIZE, CURSOR_THEME, ICON_THEME, SIZES, valid_name};
 use crate::files::FileChange;
 use crate::system_theme::{AppearancePlan, Context, result, setting_change};
 use crate::{ThemeTargetResult, ThemeTargetStatus};
@@ -55,11 +55,18 @@ pub fn read_system() -> Result<Prefs, String> {
 
 pub(super) fn read_context(context: &Context) -> Result<Prefs, String> {
     let settings = gnome(context)?;
-    Ok(Prefs {
+    let prefs = Prefs {
         cursor_theme: settings.string("cursor-theme").into(),
         cursor_size: settings.int("cursor-size"),
         icon_theme: settings.string("icon-theme").into(),
-    })
+    };
+    if !valid_name(&prefs.cursor_theme)
+        || !SIZES.contains(&prefs.cursor_size)
+        || !valid_name(&prefs.icon_theme)
+    {
+        return Err("The system cursor or icon selection is outside the supported range".into());
+    }
+    Ok(prefs)
 }
 
 /// One KDE configuration key written with KDE's own tools, with its prior value.

@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 #[test]
@@ -23,11 +24,46 @@ fn desktop_theme_becomes_managed_only_on_explicit_application() {
         fs::write(&path, invalid).unwrap();
         assert!(theme.apply_with(&context, SystemThemeMode::Light).is_err());
         assert_eq!(
-            read_context(&context).unwrap().mode,
+            read_context(&context).unwrap().0.mode,
             Some(SystemThemeMode::Dark)
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
     }
+}
+
+#[test]
+fn managed_theme_adopts_explicit_system_mode_without_changing_toolkits() {
+    let root = tempfile::tempdir().unwrap();
+    let context = context(root.path());
+    let path = root.path().join("appearance.toml");
+    let mut theme = DesktopTheme::new(path.clone());
+    let gnome = context.gnome.as_ref().unwrap();
+    gnome.set_string("color-scheme", "prefer-dark").unwrap();
+
+    theme.refresh_with(&context).unwrap();
+    assert!(!path.exists());
+    fs::write(&path, "mode = 'light'\n").unwrap();
+    theme.refresh_with(&context).unwrap();
+    assert_eq!(theme.state()["saved"], "dark");
+    assert_eq!(theme.state()["conflict"], false);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mode = \"dark\"\n");
+    assert_eq!(gnome.string("color-scheme"), "prefer-dark");
+    assert!(!root.path().join("gtk-3.0/settings.ini").exists());
+    assert!(!root.path().join("remya/shared/.system-theme.lock").exists());
+
+    // A default color scheme and a theme-name fallback do not establish a preference.
+    gnome.set_string("color-scheme", "default").unwrap();
+    theme.refresh_with(&context).unwrap();
+    assert_eq!(theme.state()["saved"], "dark");
+    assert_eq!(theme.state()["conflict"], false);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mode = \"dark\"\n");
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+    gnome.set_string("color-scheme", "prefer-light").unwrap();
+    let error = theme.refresh_with(&context).unwrap_err();
+    assert!(error.contains("read-only"));
+    assert_eq!(theme.state()["saved"], "dark");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mode = \"dark\"\n");
 }
 
 #[test]
@@ -110,7 +146,7 @@ fn applies_both_modes_to_gnome_and_modern_gtk_without_touching_other_values() {
         let gtk4 = fs::read_to_string(context.config.join("gtk-4.0/settings.ini")).unwrap();
         assert!(gtk4.contains(&format!("gtk-interface-color-scheme={}", mode.name())));
         assert!(!gtk4.contains("gtk-application-prefer-dark-theme"));
-        assert_eq!(read_context(&context).unwrap().mode, Some(mode));
+        assert_eq!(read_context(&context).unwrap().0.mode, Some(mode));
     }
 }
 

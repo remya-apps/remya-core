@@ -8,6 +8,7 @@ struct World {
     calls: Vec<String>,
     reject: bool,
     ignore_updates: bool,
+    override_metered: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -85,7 +86,7 @@ impl Backend for Fake {
     fn set_connectivity_check(&self, enabled: bool) -> Result<(), String> {
         let mut world = self.0.lock().unwrap();
         world.calls.push(format!("check {enabled}"));
-        world.snapshot.connectivity_check_enabled = enabled;
+        world.snapshot.connectivity_check_enabled = Some(enabled);
         Ok(())
     }
     fn deactivate(&self, active: &str) -> Result<(), String> {
@@ -185,6 +186,7 @@ impl Backend for Fake {
         if world.ignore_updates {
             return Ok(());
         }
+        let override_metered = world.override_metered.clone();
         let target = world
             .snapshot
             .profiles
@@ -193,7 +195,7 @@ impl Backend for Fake {
             .unwrap();
         if let Change::Prefs(prefs) = change {
             target.autoconnect = prefs.autoconnect;
-            target.metered = prefs.metered.clone();
+            target.metered = override_metered.unwrap_or_else(|| prefs.metered.clone());
             target.priority = prefs.priority;
             target.mac = prefs.mac.clone();
             target.ip = prefs.ip.clone();
@@ -318,50 +320,73 @@ fn first_use_snapshots_system_without_writes_and_failure_stays_uninitialized() {
 }
 
 #[test]
-fn conflicts_preserve_values_and_resolve_both_ways() {
+fn managed_refresh_adopts_profile_preferences_without_networkmanager_writes() {
     let (fake, mut manager, root) = setup();
     manager.refresh().unwrap();
     manager.manage().unwrap();
-    fake.0.lock().unwrap().snapshot.profiles[0].autoconnect = false;
+    {
+        let mut world = fake.0.lock().unwrap();
+        world.snapshot.profiles[0].autoconnect = false;
+        world.snapshot.profiles[0].metered = "yes".into();
+    }
     manager.refresh().unwrap();
     let state = manager.state();
-    assert_eq!(state["conflict"], true);
-    assert_eq!(state["conflicts"][0]["saved"]["autoconnect"], true);
-    assert_eq!(state["conflicts"][0]["system"]["autoconnect"], false);
-    assert!(
-        manager
-            .set(METERED, r#"{"uuid":"home","value":"yes"}"#)
-            .unwrap_err()
-            .starts_with("Conflict:")
-    );
+    assert_eq!(state["conflict"], false);
+    assert_eq!(state["conflicts"], json!([]));
     assert!(calls(&fake).is_empty());
-
-    manager.resolve("settings").unwrap();
-    assert!(fake.0.lock().unwrap().snapshot.profiles[0].autoconnect);
-    assert_eq!(manager.state()["conflict"], false);
-
-    fake.0.lock().unwrap().snapshot.profiles[0].metered = "yes".into();
-    manager.refresh().unwrap();
-    manager.resolve("system").unwrap();
-    assert_eq!(manager.state()["conflict"], false);
-    let text = fs::read_to_string(root.path().join("network.toml")).unwrap();
-    assert!(text.contains("metered = \"yes\""));
+    let config: Config =
+        toml::from_str(&fs::read_to_string(root.path().join("network.toml")).unwrap()).unwrap();
+    assert!(!config.profiles["home"].autoconnect);
+    assert_eq!(config.profiles["home"].metered, "yes");
+    manager
+        .set(METERED, r#"{"uuid":"home","value":"no"}"#)
+        .unwrap();
 }
 
 #[test]
-fn failed_resolution_retains_the_conflict() {
-    let (fake, mut manager, _root) = setup();
-    manager.refresh().unwrap();
+fn failed_restore_retains_the_saved_configuration_until_a_successful_restore() {
+    let (fake, mut manager, root) = setup();
     manager.manage().unwrap();
+    let path = root.path().join("network.toml");
+    let saved = fs::read(&path).unwrap();
     fake.0.lock().unwrap().snapshot.profiles[0].autoconnect = false;
-    manager.refresh().unwrap();
     fake.0.lock().unwrap().reject = true;
     assert!(manager.resolve("settings").is_err());
-    assert_eq!(manager.state()["conflict"], true);
+    assert_eq!(fs::read(&path).unwrap(), saved);
     fake.0.lock().unwrap().reject = false;
     fake.0.lock().unwrap().ignore_updates = true;
     assert!(manager.resolve("settings").is_err());
-    assert_eq!(manager.state()["conflict"], true);
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    fake.0.lock().unwrap().ignore_updates = false;
+    manager.resolve("settings").unwrap();
+    assert!(fake.0.lock().unwrap().snapshot.profiles[0].autoconnect);
+}
+
+#[test]
+fn failed_adoption_preserves_saved_config_and_can_retry() {
+    let (fake, mut manager, root) = setup();
+    manager.manage().unwrap();
+    let path = root.path().join("network.toml");
+    let saved = fs::read(&path).unwrap();
+    manager.writer = |_, _| Err("Injected write failure".into());
+    fake.0.lock().unwrap().snapshot.profiles[0].autoconnect = false;
+    manager.refresh().unwrap();
+    let state = manager.state();
+    assert_eq!(state["error"], "Injected write failure");
+    assert_eq!(state["writable"], false);
+    assert_eq!(state["conflict"], true);
+    assert_eq!(state["conflicts"][0]["saved"]["autoconnect"], true);
+    assert_eq!(state["conflicts"][0]["system"]["autoconnect"], false);
+    assert!(manager.saved.as_ref().unwrap().profiles["home"].autoconnect);
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    assert!(calls(&fake).is_empty());
+
+    manager.writer = atomic_write;
+    manager.refresh().unwrap();
+    assert!(!manager.saved.as_ref().unwrap().profiles["home"].autoconnect);
+    assert_ne!(fs::read(&path).unwrap(), saved);
+    assert_eq!(manager.state()["error"], Value::Null);
+    assert!(calls(&fake).is_empty());
 }
 
 #[test]
@@ -434,6 +459,26 @@ fn preference_write_verifies_readback_and_persists() {
             .set(METERED, r#"{"uuid":"home","value":"maybe"}"#)
             .is_err()
     );
+}
+
+#[test]
+fn mismatched_readback_does_not_adopt_the_result_of_a_failed_write() {
+    let (fake, mut manager, root) = setup();
+    manager.manage().unwrap();
+    let path = root.path().join("network.toml");
+    let saved = fs::read(&path).unwrap();
+    fake.0.lock().unwrap().override_metered = Some("yes".into());
+
+    let error = manager
+        .set(METERED, r#"{"uuid":"home","value":"no"}"#)
+        .unwrap_err();
+    assert!(error.contains("readback"));
+    assert_eq!(manager.profile("home").unwrap().metered, "yes");
+    assert_eq!(
+        manager.saved.as_ref().unwrap().profiles["home"].metered,
+        "automatic"
+    );
+    assert_eq!(fs::read(&path).unwrap(), saved);
 }
 
 mod connections;

@@ -623,7 +623,8 @@ configuration reload because `hl.monitor` rejects an empty path.
 **Confirmation.** With `confirm_seconds` (at most 60), changes to `mode`, `scale`,
 `transform`, `disabled`, `mirror`, `bitdepth`, `cm`, `supports_*`, and `icc` stay
 pending: `pending` reports them with `remaining_ms`, other writes are rejected, and
-nothing is written to disk. `resolve display keep` persists; `revert`, expiry, and
+a first managed snapshot may record only the pre-change baseline. Refresh never
+adopts provisional values. `resolve display keep` persists the requested change; `revert`, expiry, and
 service shutdown restore the previous value. The countdown runs in the service so it
 works if the GUI is on a blanked display or has exited. Without `confirm_seconds` a
 change persists immediately. The last display showing a desktop cannot be disabled or
@@ -665,9 +666,17 @@ A feature is managed exactly when its saved configuration file exists. Unmanaged
 refreshes read the live system and keep the in-memory snapshot equal to it, without
 writing a snapshot or reporting conflicts. `Manage(feature)` reads and atomically
 saves the snapshot; successful Set or Resolve also starts management. Failed
-reads, authorization and persistence remain visible. Managed refreshes retain
-saved/system differences until explicitly resolved. Deleting a saved file returns
-the feature to observation on its next refresh. Shared `theme.toml` may initialize
+reads, authorization and persistence remain visible.
+
+On each managed refresh the owning feature validates fresh system preferences
+and atomically updates the corresponding saved values. This applies to startup,
+periodic refresh, Get and page entry. Successful synchronization clears the
+difference without prompting or applying anything to the host. A matching
+snapshot needs no write. Unknown or unverifiable values, temporary overrides,
+pending display changes and incomplete writes cannot establish a new preference.
+Remaining conflicts retain both values for explicit resolution. Failed detection
+or persistence is reported without discarding the last valid snapshot.
+Deleting a saved file returns the feature to observation on its next refresh. Shared `theme.toml` may initialize
 on first read because it is a Remya preference.
 
 Manage accepts `appearance`, `date-time`, `display`, `night-light`, `input`,
@@ -753,7 +762,7 @@ single nonempty label. Runtime names are observations, never persisted.
 
 The Rust service initializes `hostname.toml` from actual hostnamed readback on
 an explicit Manage or successful Set/Resolve, using detected values rather than defaults. Startup, page entry, polling,
-and explicit Refresh compare current static configuration with the saved name.
+and explicit Refresh save a verified change to the static name.
 Invalid configuration, detection failures, failed authorization, writes, or
 persistence preserve the last valid saved value and surface an error. Conflicts
 require one of the two explicit resolution actions. Failed operations remain
@@ -825,7 +834,7 @@ read as the actual video background and reported in `warnings`.
 Unmanaged reads track the actual configuration without saving or applying it. Startup, page entry,
 polling and output events compare saved values with fresh readback: type, images,
 splash, and video while video is active. A remembered video is not a difference
-while an image shows. Conflicts keep both values and block writes until `Resolve
+while an image shows. Verified changes update the active preferences. Remaining conflicts keep both values and block writes until `Resolve
 ("background", "system" | "settings")`. Failed application restores `hyprpaper.conf`,
 the previous images and the previous type, keeps the saved file, and stays in `error`.
 
@@ -890,7 +899,7 @@ All operations run in the ordinary-user service with GIO readback. Reads and ass
 
 Write JSON is `{"application":"org.example.Reader.desktop","types":["application/pdf"]}`.
 Shortcut JSON is `{"application":"org.example.Browser.desktop"}`. Unknown fields, invalid or absent applications, unsupported types, conflicts, and unverifiable writes fail. Explicit selections contain 1–256 types.
-`Get("configuration")` includes `default-apps`; `Changed("default-apps", json)` reports relevant Set/Resolve/Reload outcomes, including errors. The public Dart extension exposes these operations without Flutter dependencies.
+`Get("configuration")` includes `default-apps`; `Changed("default-apps", json)` reports changes detected during periodic refresh and relevant Set/Resolve/Reload outcomes, including errors. The public Dart extension exposes these operations without Flutter dependencies.
 
 Empty desktop-ID strings represent unset defaults; they are not application IDs. Failed reads carry `error` and `writable:false`; old values are retained and must not be presented as fresh detections. Reset accepts only JSON `true` and is blocked by unresolved conflicts.
 
@@ -1042,7 +1051,7 @@ An existing saved SSID reuses its profile and must match the requested security.
 Use `-` as the CLI value to read it from stdin, so a password does not appear in the process list:
 `printf '%s' '{"ssid":"Cafe","password":"..."}' | remya set wifi.connect -`
 
-Every other `network-status.*`, `wifi.*`, `known-networks.*`, `ethernet.*`, `vpn.*` and `hotspot.*` control is read-only. Profiles in `get network` carry `kind` (`wifi`, `hotspot`, `ethernet`, `vpn`, `wireguard`), `interface`, `vpn_type`, `priority`, `mac`, `ip`, `hotspot`, `active` and `activating`; the state also has `connectivity_check_available`, `connectivity_check_enabled`, `wifi_backend`, `dns_mode` and `config_invalid`, and devices have `ap` and `bands`. `resolve network system` also replaces an invalid saved file. `Get("configuration")` includes `network`. `Changed("network", state)` reports NetworkManager changes, excluding signal strength between scans; `Changed(<proxy id>, state)` follows proxy writes. `NetworkClient` in `packages/remya_client` exposes these without Flutter.
+Every other `network-status.*`, `wifi.*`, `known-networks.*`, `ethernet.*`, `vpn.*` and `hotspot.*` control is read-only. Profiles in `get network` carry `kind` (`wifi`, `hotspot`, `ethernet`, `vpn`, `wireguard`), `interface`, `vpn_type`, `priority`, `mac`, `ip`, `hotspot`, `active` and `activating`; the state also has `connectivity_check_available`, `connectivity_check_enabled`, `wifi_backend`, `dns_mode` and `config_invalid`, and devices have `ap` and `bands`. If NetworkManager omits the connectivity check, `connectivity_check_enabled` is null and the previous saved value is retained. `resolve network system` also replaces an invalid saved file. `Get("configuration")` includes `network`. `Changed("network", state)` reports NetworkManager changes, excluding signal strength between scans; `Changed(<proxy id>, state)` follows proxy writes. `NetworkClient` in `packages/remya_client` exposes these without Flutter.
 
 ## Search and indexing
 
@@ -1362,7 +1371,7 @@ Each entry has `id` (filename), localized `name`/`comment`, `icon`, `exec`,
 `origin` (`system` or `user`), `enabled`, `removable` and nullable `status`
 (`running`, `finished`, `failed`, `not-started`). Conflicts contain `id`, `name`,
 `saved` and `system` booleans. Saved/system maps compare only enabled states of
-shared IDs; additions and removals are adopted automatically.
+shared IDs. Refresh adopts detected enabled states, additions and removals automatically.
 
 `Get startup-candidates:<query>` returns `applications` with installed desktop
 `id`, `name`, and `icon`, filtered by case-insensitive name/ID and excluding listed

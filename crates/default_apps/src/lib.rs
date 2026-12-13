@@ -220,6 +220,7 @@ pub struct DefaultApps<D: Desktop> {
     types: BTreeSet<String>,
     read_error: Option<String>,
     operation_error: Option<String>,
+    incomplete_writes: BTreeSet<String>,
 }
 impl<D: Desktop> DefaultApps<D> {
     pub fn new(desktop: D, path: PathBuf) -> Self {
@@ -235,6 +236,7 @@ impl<D: Desktop> DefaultApps<D> {
             types: BTreeSet::new(),
             read_error: None,
             operation_error: None,
+            incomplete_writes: BTreeSet::new(),
         }
     }
     fn persist(&self, defaults: &Defaults) -> Result<(), String> {
@@ -246,6 +248,11 @@ impl<D: Desktop> DefaultApps<D> {
         (self.writer)(&self.path, text.as_bytes())
     }
     pub fn refresh(&mut self) -> Result<(), String> {
+        self.read_snapshot(true)
+    }
+
+    // Explicit restores and write verification must see the pre-write snapshot.
+    fn read_snapshot(&mut self, adopt: bool) -> Result<(), String> {
         let result = (|| {
             let apps = self.desktop.applications()?;
             let loaded = match fs::read_to_string(&self.path) {
@@ -291,16 +298,51 @@ impl<D: Desktop> DefaultApps<D> {
             self.apps = apps;
             self.types = types;
             self.system = system;
-            if let Some(saved) = loaded {
-                self.saved = Some(saved);
-            } else {
-                self.saved = Some(self.system.clone());
+            self.saved = Some(loaded.unwrap_or_else(|| self.system.clone()));
+            if adopt {
+                self.incomplete_writes.retain(|mime| {
+                    self.saved.as_ref().and_then(|s| s.get(mime)) != self.system.get(mime)
+                });
+                if self.conflict() {
+                    self.adopt_handlers()?;
+                }
             }
             Ok(())
         })();
         self.read_error = result.as_ref().err().cloned();
         result
     }
+    fn adopt_handlers(&mut self) -> Result<(), String> {
+        let Some(saved) = &self.saved else {
+            return Ok(());
+        };
+        let mut next = saved.clone();
+        for (mime, id) in &mut next {
+            let current = &self.system[mime];
+            // A missing application or an unset association is not a concrete
+            // replacement. GIO can also identify handlers hidden from menus.
+            if current != id
+                && !self.incomplete_writes.contains(mime)
+                && self.handlers.contains_key(current)
+            {
+                validate_desktop(current)?;
+                id.clone_from(current);
+            }
+        }
+        if &next != saved {
+            // Handler discovery can take long enough for a concurrent edit or
+            // deletion. Never recreate a snapshot that is no longer managed.
+            let text = fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
+            let current: Config = toml::from_str(&text).map_err(|e| e.to_string())?;
+            if current.version != 1 || &current.defaults != saved {
+                return Err("Saved default apps changed during detection".into());
+            }
+            self.persist(&next)?;
+            self.saved = Some(next);
+        }
+        Ok(())
+    }
+
     /// Start managing only after a successful live read.
     pub fn manage(&mut self) -> Result<(), String> {
         self.refresh()?;
@@ -400,8 +442,9 @@ impl<D: Desktop> DefaultApps<D> {
                 );
             }
             let Some(change) = change else {
+                self.incomplete_writes.extend(self.system.keys().cloned());
                 let reset = self.desktop.reset_defaults();
-                let readback = self.refresh();
+                let readback = self.read_snapshot(false);
                 reset?;
                 readback?;
                 self.persist(&self.system)?;
@@ -454,6 +497,9 @@ impl<D: Desktop> DefaultApps<D> {
             self.saved = Some(saved);
             Ok(())
         })();
+        if result.is_ok() {
+            self.incomplete_writes.clear();
+        }
         self.operation_error = result.as_ref().err().cloned();
         result.map(|()| self.state())
     }
@@ -485,6 +531,7 @@ impl<D: Desktop> DefaultApps<D> {
                     continue;
                 }
                 changed.push((t.clone(), before));
+                self.incomplete_writes.insert(t.clone());
                 self.desktop.set(t, a)?;
                 if self.desktop.default(t)? != *a {
                     return Err(format!("Default handler readback differs for {t}"));
@@ -512,7 +559,7 @@ impl<D: Desktop> DefaultApps<D> {
                     failures.push(format!("{t}: {e}"));
                 }
             }
-            let _ = self.refresh();
+            let _ = self.read_snapshot(false);
             return Err(format!(
                 "{error}{}",
                 if failures.is_empty() {
@@ -522,12 +569,11 @@ impl<D: Desktop> DefaultApps<D> {
                 }
             ));
         }
-        self.refresh()?;
-        Ok(())
+        self.read_snapshot(false)
     }
     pub fn resolve(&mut self, source: &str) -> Result<Value, String> {
         let result = (|| {
-            self.refresh()?;
+            self.read_snapshot(false)?;
             match source {
                 "system" => {
                     self.persist(&self.system)?;
@@ -549,230 +595,13 @@ impl<D: Desktop> DefaultApps<D> {
             }
             Ok(())
         })();
+        if result.is_ok() {
+            self.incomplete_writes.clear();
+        }
         self.operation_error = result.as_ref().err().cloned();
         result.map(|()| self.state())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::{Arc, Mutex};
-    #[derive(Default)]
-    struct Machine {
-        values: Defaults,
-        fail_read: bool,
-        fail_type: String,
-        wrong_readback: bool,
-        writes: usize,
-    }
-    struct Fake(Arc<Mutex<Machine>>);
-    impl Desktop for Fake {
-        fn applications(&self) -> Result<Vec<Application>, String> {
-            if self.0.lock().unwrap().fail_read {
-                return Err("offline".into());
-            }
-            Ok(["a.desktop", "b.desktop"]
-                .into_iter()
-                .map(|id| Application {
-                    id: id.into(),
-                    name: id.into(),
-                    icon: None,
-                    types: GROUPS
-                        .iter()
-                        .flat_map(|(_, _, ts)| ts.iter().map(|s| s.to_string()))
-                        .collect(),
-                })
-                .collect())
-        }
-        fn types(&self) -> BTreeSet<String> {
-            BTreeSet::new()
-        }
-        fn default(&self, t: &str) -> Result<String, String> {
-            Ok(self
-                .0
-                .lock()
-                .unwrap()
-                .values
-                .get(t)
-                .cloned()
-                .unwrap_or_default())
-        }
-        fn set(&self, t: &str, a: &str) -> Result<(), String> {
-            let mut m = self.0.lock().unwrap();
-            m.writes += 1;
-            if m.fail_type == t {
-                return Err("denied".into());
-            }
-            if !m.wrong_readback {
-                m.values.insert(t.into(), a.into());
-            }
-            Ok(())
-        }
-        fn reset_defaults(&self) -> Result<(), String> {
-            self.0.lock().unwrap().values.clear();
-            Ok(())
-        }
-    }
-    fn payload(a: &str) -> String {
-        json!({"application":a}).to_string()
-    }
-    fn denied(_: &Path, _: &[u8]) -> Result<(), String> {
-        Err("read-only configuration".into())
-    }
-    #[test]
-    fn initializes_from_system_and_resolves_both_directions_without_losing_failures() {
-        assert!(validate_type("audio/AMR").is_ok());
-        let extensions = extension_map();
-        assert!(
-            extensions
-                .get("image/jpeg")
-                .is_some_and(|exts| exts.contains(".jpg") && exts.contains(".jpeg"))
-        );
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("apps.toml");
-        let machine = Arc::new(Mutex::new(Machine::default()));
-        let mut manager = DefaultApps::new(Fake(machine.clone()), file.clone());
-        machine.lock().unwrap().fail_read = true;
-        assert!(manager.refresh().is_err());
-        assert!(!file.exists());
-        machine.lock().unwrap().fail_read = false;
-        machine
-            .lock()
-            .unwrap()
-            .values
-            .insert("text/plain".into(), "a.desktop".into());
-        manager.refresh().unwrap();
-        manager.manage().unwrap();
-        assert_eq!(machine.lock().unwrap().writes, 0);
-        assert_eq!(manager.state()["saved"]["text/plain"], "a.desktop");
-        machine
-            .lock()
-            .unwrap()
-            .values
-            .insert("text/plain".into(), "b.desktop".into());
-        manager.refresh().unwrap();
-        assert!(manager.conflict());
-        assert!(
-            manager
-                .set(IDS[7], &payload("a.desktop"))
-                .unwrap_err()
-                .contains("Conflict")
-        );
-        manager.resolve("settings").unwrap();
-        assert!(!manager.conflict());
-        assert_eq!(machine.lock().unwrap().values["text/plain"], "a.desktop");
-        machine
-            .lock()
-            .unwrap()
-            .values
-            .insert("text/plain".into(), "b.desktop".into());
-        manager.resolve("system").unwrap();
-        assert_eq!(manager.state()["saved"]["text/plain"], "b.desktop");
-        manager.writer = denied;
-        assert!(manager.set(IDS[7], &payload("a.desktop")).is_err());
-        assert!(manager.conflict());
-        assert_eq!(manager.state()["saved"]["text/plain"], "b.desktop");
-        assert!(
-            manager.state()["error"]
-                .as_str()
-                .unwrap()
-                .contains("read-only")
-        );
-        assert!(manager.resolve("system").is_err());
-        assert!(manager.conflict());
-        manager.writer = atomic_write;
-        manager.resolve("system").unwrap();
-        let valid = fs::read_to_string(&file).unwrap();
-        fs::write(&file, "invalid [").unwrap();
-        assert!(manager.refresh().is_err());
-        assert!(!manager.state()["writable"].as_bool().unwrap());
-        assert_eq!(manager.state()["saved"]["text/plain"], "a.desktop");
-        fs::write(file, valid).unwrap();
-        manager.refresh().unwrap();
-        assert!(
-            manager
-                .set(
-                    TYPE_SEARCH,
-                    r#"{"application":"../../evil.desktop","types":["text/plain"]}"#
-                )
-                .is_err()
-        );
-        assert!(
-            manager
-                .set(
-                    TYPE_SEARCH,
-                    r#"{"application":"a.desktop","types":["invalid"]}"#
-                )
-                .is_err()
-        );
-        assert!(
-            manager
-                .set(
-                    TYPE_SEARCH,
-                    r#"{"application":"a.desktop","types":["application/unknown"]}"#
-                )
-                .is_err()
-        );
-        assert!(
-            manager
-                .set(
-                    IDS[2],
-                    r#"{"application":"a.desktop","types":["text/plain"]}"#
-                )
-                .is_err()
-        );
-    }
-    #[test]
-    fn batch_failure_restores_known_defaults_and_reports_unset_and_wrong_readback() {
-        let dir = tempfile::tempdir().unwrap();
-        let machine = Arc::new(Mutex::new(Machine::default()));
-        for t in ["x-scheme-handler/http", "x-scheme-handler/https"] {
-            machine
-                .lock()
-                .unwrap()
-                .values
-                .insert(t.into(), "a.desktop".into());
-        }
-        let mut manager = DefaultApps::new(Fake(machine.clone()), dir.path().join("apps.toml"));
-        manager.refresh().unwrap();
-        machine.lock().unwrap().fail_type = "x-scheme-handler/https".into();
-        assert!(
-            manager
-                .set(IDS[2], &payload("b.desktop"))
-                .unwrap_err()
-                .contains("denied")
-        );
-        assert_eq!(
-            machine.lock().unwrap().values["x-scheme-handler/http"],
-            "a.desktop"
-        );
-        assert!(!manager.conflict());
-        machine
-            .lock()
-            .unwrap()
-            .values
-            .remove("x-scheme-handler/http");
-        manager.resolve("system").unwrap();
-        assert!(
-            manager
-                .set(IDS[2], &payload("b.desktop"))
-                .unwrap_err()
-                .contains("incomplete rollback")
-        );
-        assert!(manager.conflict());
-        assert_eq!(manager.state()["saved"]["x-scheme-handler/http"], "");
-        assert!(manager.resolve("settings").unwrap_err().contains("unset"));
-        assert!(manager.conflict());
-        manager.resolve("system").unwrap();
-        machine.lock().unwrap().fail_type.clear();
-        machine.lock().unwrap().wrong_readback = true;
-        assert!(
-            manager
-                .set(IDS[7], &payload("a.desktop"))
-                .unwrap_err()
-                .contains("readback")
-        );
-        assert_eq!(manager.state()["saved"]["text/plain"], "");
-    }
-}
+mod tests;

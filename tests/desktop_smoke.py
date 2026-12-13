@@ -67,14 +67,13 @@ def main():
                     ("background.blur-enabled", "'\"yes\"'")]:
             assert "InvalidArgument" in call("Set", *bad, ok=False)
 
-        # A live change made elsewhere is a conflict; adopting it also updates Settings' own file.
+        # Refresh saves the live option without changing the compositor files.
+        before = owned.read_text()
         hyprctl("eval", "hl.config({ decoration = { blur = { passes = 2 } } })")
-        assert call("Get", "desktop")["conflicts"] == ["background.blur-passes"]
-        call("Set", "background.blur-xray", "true", ok=False)
-        call("Resolve", "desktop", "system")
         state = call("Get", "desktop")
         assert not state["conflict"] and state["saved"]["background.blur-passes"] == 2
-        assert "passes = 2" in owned.read_text()
+        assert owned.read_text() == before
+        call("Set", "background.blur-xray", "true")
 
         # Window layout and cursor options, including a gap with four different sides.
         call("Set", "multitasking.layout", "'\"master\"'")
@@ -272,11 +271,16 @@ def main():
         preview = call("Get", f"cursor-preview:{cursors[0]}@32")
         assert preview["images"] and preview["sizes"], preview
         assert "InvalidArgument" in call("Set", "cursor.theme", "'\"../etc\"'", ok=False)
-        # A change made outside Settings is a conflict until adopted.
+        # An external cursor-size change updates only the Remya snapshot.
+        gtk = config / "gtk-3.0/settings.ini"
+        gtk_before = gtk.read_text()
         _smoke.run("gsettings", "set", "org.gnome.desktop.interface", "cursor-size", "48", env=env)
-        assert call("Get", "themes")["conflicts"] == ["cursor.size"]
-        call("Resolve", "themes", "system")
+        themes = call("Get", "themes")
+        assert not themes["conflict"] and themes["saved"]["cursor.size"] == 48, themes
         assert call("Get", "cursor.size")["value"] == 48
+        assert "cursor_size = 48" in (config / "remya/system/themes.toml").read_text()
+        assert gtk.read_text() == gtk_before
+        assert (hypr / "hyprland.lua").read_text() == main_text
         # A theme folder installs into the user's icon folder and can be removed again.
         pack = home / "download/Smoke-Icons"
         (pack / "48x48/apps").mkdir(parents=True)
@@ -298,12 +302,11 @@ def main():
         assert _smoke.run("gsettings", "get", "org.gnome.desktop.interface", "text-scaling-factor", env=env).stdout.strip() == "1.25"
         assert "InvalidArgument" in call("Set", "text-size.scale", "3.5", ok=False)
         _smoke.run("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", "2.0", env=env)
-        assert call("Get", "text-size")["conflicts"] == ["text-size.scale"]
-        assert "conflict" in call("Set", "text-size.scale", "1.5", ok=False)
-        call("Resolve", "text-size", "settings")
-        assert call("Get", "text-size.scale")["value"] == 1.25
-        _smoke.run("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", "1.5", env=env)
-        call("Resolve", "text-size", "system")
+        text = call("Get", "text-size")
+        assert not text["conflict"] and text["saved"]["text-size.scale"] == 2.0, text
+        assert "text_scaling_factor = 2.0" in (config / "remya/system/text-size.toml").read_text()
+        assert "text-scaling-factor=2.0" in keyfile.read_text()
+        call("Set", "text-size.scale", "1.5")
         assert "text_scaling_factor = 1.5" in (config / "remya/system/text-size.toml").read_text()
 
         # Desktop files never hold shortcuts; a hand-edited file blocks writes.

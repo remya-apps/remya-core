@@ -279,7 +279,6 @@ impl State {
             }
             _ => return Err(invalid("Unknown setting")),
         };
-        let state = self.privileged(request)?;
-        self.save_date(state, &keys)
+        self.apply_date_request(request, &keys)
     }
 }

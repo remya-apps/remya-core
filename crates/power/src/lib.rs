@@ -9,11 +9,16 @@ pub use keep_awake::ID as KEEP_AWAKE;
 use remya_display::{Compositor, Hyprctl, atomic_write, brightness::BrightnessBackend};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 const BUS: &str = "org.freedesktop.UPower.PowerProfiles";
 const PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
 const AUTO_ON_ID: &str = "battery-saver.9b0caf70";
 const AUTO_OFF_ID: &str = "battery-saver.off-threshold";
+const PROFILES: &[&str] = &["power-saver", "balanced", "performance"];
+const MAX_TIMEOUT: u32 = 86_400;
 const ON_THRESHOLDS: &[u32] = &[0, 10, 20, 30, 50, 100];
 const DEFAULT_ON_THRESHOLD: u32 = 20;
 const FOLLOW_ON_THRESHOLD: i32 = -1;
@@ -54,21 +59,28 @@ fn property<T: gio::glib::variant::FromVariant>(
         .and_then(|v| v.get())
         .ok_or_else(|| format!("Missing {key}"))
 }
-fn profile() -> Result<(String, Vec<String>, String), String> {
+struct Profile {
+    active: String,
+    supported: Vec<String>,
+    degraded: String,
+    held: bool,
+}
+fn profile() -> Result<Profile, String> {
     let p = proxy(BUS, PATH, BUS)?;
     let profiles: Vec<HashMap<String, Variant>> = property(&p, "Profiles")?;
-    Ok((
-        property(&p, "ActiveProfile")?,
-        profiles
+    let holds: Vec<HashMap<String, Variant>> = property(&p, "ActiveProfileHolds")?;
+    Ok(Profile {
+        active: property(&p, "ActiveProfile")?,
+        supported: profiles
             .iter()
             .filter_map(|v| v.get("Profile").and_then(|v| v.get::<String>()))
             .collect(),
-        property(&p, "PerformanceDegraded")?,
-    ))
+        degraded: property(&p, "PerformanceDegraded")?,
+        held: !holds.is_empty(),
+    })
 }
 fn set_profile(wanted: &str) -> Result<(), String> {
-    let (_, profiles, _) = profile()?;
-    if !profiles.iter().any(|p| p == wanted) {
+    if !PROFILES.contains(&wanted) || !profile()?.supported.iter().any(|p| p == wanted) {
         return Err("Unsupported power profile".into());
     }
     let p = proxy(BUS, PATH, "org.freedesktop.DBus.Properties")?;
@@ -80,7 +92,7 @@ fn set_profile(wanted: &str) -> Result<(), String> {
         gio::Cancellable::NONE,
     )
     .map_err(|e| e.to_string())?;
-    if profile()?.0 != wanted {
+    if profile()?.active != wanted {
         return Err("Power profile readback mismatch".into());
     }
     Ok(())
@@ -130,6 +142,24 @@ fn default_off_threshold() -> i32 {
 }
 
 impl Saved {
+    fn load(path: &Path) -> Result<Option<Self>, String> {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("Cannot read saved power configuration: {e}")),
+        };
+        let saved: Self = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("Invalid saved power configuration: {e}"))?;
+        if !PROFILES.contains(&saved.profile.as_str())
+            || !saved.valid_thresholds()
+            || saved.timeouts.screen > MAX_TIMEOUT
+            || saved.timeouts.sleep > MAX_TIMEOUT
+        {
+            return Err("Invalid saved power configuration".into());
+        }
+        Ok(Some(saved))
+    }
+
     fn valid_thresholds(&self) -> bool {
         let on = if self.threshold == 0 {
             self.preferred_threshold.unwrap_or(DEFAULT_ON_THRESHOLD)
@@ -194,8 +224,9 @@ pub struct Power {
     idle: PathBuf,
     saved: Option<Saved>,
     system: Value,
+    profile_held: bool,
     error: Option<String>,
-    invalid_config: bool,
+    invalid_runtime: bool,
     history: Option<history::History>,
     history_error: Option<String>,
     restore: Option<String>,
@@ -208,28 +239,18 @@ pub struct Power {
 }
 impl Power {
     pub fn new(file: PathBuf, idle: PathBuf, database: PathBuf) -> Self {
-        let loaded = std::fs::read(&file);
-        let (saved, mut error) = match loaded {
-            Ok(b) => match serde_json::from_slice(&b) {
-                Ok(s) => (Some(s), None),
-                Err(e) => (None, Some(e.to_string())),
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
-            Err(e) => (None, Some(e.to_string())),
+        let (saved, saved_error) = match Saved::load(&file) {
+            Ok(saved) => (saved, None),
+            Err(e) => (None, Some(e)),
         };
         let runtime = match std::fs::read(file.with_extension("runtime.json")) {
-            Ok(bytes) => match serde_json::from_slice::<Runtime>(&bytes) {
-                Ok(r) => r,
-                Err(e) => {
-                    error = Some(e.to_string());
-                    Runtime::default()
-                }
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Runtime::default(),
-            Err(e) => {
-                error = Some(e.to_string());
-                Runtime::default()
-            }
+            Ok(bytes) => serde_json::from_slice::<Runtime>(&bytes).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Runtime::default()),
+            Err(e) => Err(e.to_string()),
+        };
+        let (runtime, runtime_error) = match runtime {
+            Ok(runtime) => (runtime, None),
+            Err(e) => (Runtime::default(), Some(e)),
         };
         let (history, history_error) = match history::History::open(&database) {
             Ok(h) => (Some(h), None),
@@ -239,10 +260,11 @@ impl Power {
             keep_awake: Default::default(),
             file,
             idle,
-            invalid_config: error.is_some(),
+            invalid_runtime: runtime_error.is_some(),
             saved,
             system: json!({}),
-            error,
+            profile_held: false,
+            error: runtime_error.or(saved_error),
             history,
             history_error,
             restore: runtime.restore,
@@ -283,52 +305,77 @@ impl Power {
     }
 
     pub fn refresh(&mut self) -> Result<(), String> {
-        let result = self.read_system();
-        if let Err(e) = &result {
-            self.error = Some(e.clone())
-        } else {
-            self.error = None
-        }
+        self.refresh_with_adoption(true)
+    }
+    fn refresh_with_adoption(&mut self, adopt: bool) -> Result<(), String> {
+        let result = self.read_system(adopt);
+        self.error = result.as_ref().err().cloned();
         result
     }
-    fn read_system(&mut self) -> Result<(), String> {
-        let (active, profiles, degraded) = profile()?;
+    fn read_system(&mut self, adopt: bool) -> Result<(), String> {
+        let profile = profile()?;
         let text = std::fs::read_to_string(&self.idle).map_err(|e| e.to_string())?;
         let timeouts = idle::read(&text)?;
-        self.system = json!({"profile":active,"profiles":profiles,"degraded":degraded,"timeouts":timeouts,"battery":battery().unwrap_or_else(|e|json!({"error":e})),"has_backlight":std::fs::read_dir("/sys/class/backlight").is_ok_and(|mut d|d.next().is_some())});
-        if self.invalid_config {
-            return Err("Power configuration is unreadable; preserve it for repair".into());
+        self.system = json!({"profile":profile.active,"profiles":profile.supported,"degraded":profile.degraded,"timeouts":timeouts,"battery":battery().unwrap_or_else(|e|json!({"error":e})),"has_backlight":std::fs::read_dir("/sys/class/backlight").is_ok_and(|mut d|d.next().is_some())});
+        self.profile_held = profile.held;
+        self.record_detected(profile, timeouts, adopt)
+    }
+    fn record_detected(
+        &mut self,
+        profile: Profile,
+        timeouts: idle::Timeouts,
+        adopt: bool,
+    ) -> Result<(), String> {
+        let active = profile.active;
+        if self.invalid_runtime {
+            return Err("Power runtime is unreadable; preserve it for repair".into());
         }
-        if let Some(s) = &self.saved
-            && (!["power-saver", "balanced", "performance"].contains(&s.profile.as_str())
-                || !s.valid_thresholds()
-                || s.timeouts.screen > 86400
-                || s.timeouts.sleep > 86400)
-        {
-            return Err("Invalid saved power configuration".into());
+        let saved = Saved::load(&self.file)?;
+        if !PROFILES.contains(&active.as_str()) || !profile.supported.contains(&active) {
+            return Err("Unsupported detected power profile".into());
         }
-        if !self.file.try_exists().map_err(|e| e.to_string())? {
-            if self.invalid_config {
-                return Err("Power configuration is unreadable; preserve it for repair".into());
-            }
-            let s = Saved {
-                profile: active.clone(),
+        if timeouts.screen > MAX_TIMEOUT || timeouts.sleep > MAX_TIMEOUT {
+            return Err("Detected power timeouts exceed 86400 seconds".into());
+        }
+        let Some(current) = saved else {
+            self.saved = Some(Saved {
+                profile: active,
                 timeouts,
                 threshold: 0,
                 preferred_threshold: None,
                 off_threshold: default_off_threshold(),
                 include_ac: false,
                 dim: false,
-            };
-            self.saved = Some(s);
+            });
+            return Ok(());
+        };
+        self.saved = Some(current.clone());
+        if !adopt {
+            return Ok(());
         }
-        if self.file.try_exists().map_err(|e| e.to_string())?
-            && self.restore.is_some()
-            && active != "power-saver"
-        {
+        // A profile hold or Remya's automatic saver can change ActiveProfile temporarily.
+        let overridden = !profile.held && self.restore.is_some() && active != "power-saver";
+        let profile_changed =
+            !profile.held && (self.restore.is_none() || overridden) && current.profile != active;
+        if profile_changed || current.timeouts != timeouts {
+            let mut updated = current;
+            if profile_changed {
+                updated.profile = active;
+            }
+            updated.timeouts = timeouts;
+            self.persist(&updated)?;
+            self.saved = Some(updated);
+        }
+        if profile_changed || overridden {
             self.restore = None;
             self.manual = true;
-            self.adjust_brightness(false)?;
+            // The next automatic tick handles dimming and waits for an eligibility change.
+            if self.system["battery"]["error"].is_null() {
+                self.condition = self
+                    .saved
+                    .as_ref()
+                    .map(|saved| saved.automatic_condition(false, &self.system["battery"]));
+            }
         }
         Ok(())
     }
@@ -348,7 +395,8 @@ impl Power {
             } else {
                 &s.profile
             };
-            self.system["profile"] != expected || self.system["timeouts"] != json!(s.timeouts)
+            (!self.profile_held && self.system["profile"] != expected)
+                || self.system["timeouts"] != json!(s.timeouts)
         })
     }
     pub fn state(&self) -> Value {
@@ -378,25 +426,26 @@ impl Power {
         self.state()
     }
     pub fn resolve(&mut self, source: &str) -> Result<Value, String> {
-        self.refresh()?;
+        let apply_saved = match source {
+            "system" => false,
+            "settings" => true,
+            _ => return Err("InvalidArgument: expected system or settings".into()),
+        };
+        self.refresh_with_adoption(false)?;
         let mut s = self
             .saved
             .clone()
             .ok_or("Power configuration not initialized")?;
-        match source {
-            "system" => {
-                s.profile = self.system["profile"]
-                    .as_str()
-                    .ok_or("Missing profile")?
-                    .into();
-                s.timeouts = serde_json::from_value(self.system["timeouts"].clone())
-                    .map_err(|e| e.to_string())?;
-            }
-            "settings" => {
-                set_profile(&s.profile)?;
-                idle::apply(&self.idle, &s.timeouts)?;
-            }
-            _ => return Err("InvalidArgument: expected system or settings".into()),
+        if apply_saved {
+            set_profile(&s.profile)?;
+            idle::apply(&self.idle, &s.timeouts)?;
+        } else {
+            s.profile = self.system["profile"]
+                .as_str()
+                .ok_or("Missing profile")?
+                .into();
+            s.timeouts = serde_json::from_value(self.system["timeouts"].clone())
+                .map_err(|e| e.to_string())?;
         }
         self.persist(&s)?;
         self.saved = Some(s);
@@ -409,8 +458,8 @@ impl Power {
         if id == KEEP_AWAKE {
             return self.keep_awake.set(input);
         }
-        if self.invalid_config {
-            return Err("Power configuration is unreadable; preserve it for repair".into());
+        if self.invalid_runtime {
+            return Err("Power runtime is unreadable; preserve it for repair".into());
         }
         let result = self.set_inner(id, input);
         let persisted = self.persist_runtime();
@@ -445,7 +494,7 @@ impl Power {
             "power.5e3af39c" | "power.8b4c8522" => {
                 let seconds = v
                     .as_u64()
-                    .filter(|v| *v <= 86400)
+                    .filter(|v| *v <= u64::from(MAX_TIMEOUT))
                     .ok_or("Expected seconds in 0..86400")? as u32;
                 match id {
                     "power.5e3af39c" => s.timeouts.screen = seconds,
@@ -591,7 +640,7 @@ impl Power {
         if !self.file.try_exists().map_err(|e| e.to_string())? {
             return Ok(());
         }
-        if self.conflict() {
+        if self.profile_held || self.conflict() {
             return Ok(());
         }
         let s = self
@@ -623,7 +672,7 @@ impl Power {
             self.restore = None;
             self.adjust_brightness(false)?;
         }
-        self.adjust_brightness(profile()?.0 == "power-saver")?;
+        self.adjust_brightness(profile()?.active == "power-saver")?;
         Ok(())
     }
     pub fn shutdown(&mut self) {
@@ -643,59 +692,4 @@ impl Power {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn legacy_preferences() -> Saved {
-        serde_json::from_value(json!({
-            "profile": "balanced",
-            "timeouts": {"screen": 600, "sleep": 1200},
-            "threshold": 20
-        }))
-        .unwrap()
-    }
-
-    fn battery_at(percent: f64, on_battery: bool) -> Value {
-        json!({"present": true, "percentage": percent, "on_battery": on_battery})
-    }
-
-    #[test]
-    fn automatic_saver_uses_separate_entry_and_exit_thresholds() {
-        let mut saved = legacy_preferences();
-        assert_eq!(saved.off_threshold, FOLLOW_ON_THRESHOLD);
-        assert!(!saved.automatic_condition(true, &battery_at(20.1, true)));
-        saved.off_threshold = 80;
-        assert!(saved.automatic_condition(false, &battery_at(20.0, true)));
-        assert!(!saved.automatic_condition(false, &battery_at(79.9, true)));
-        assert!(saved.automatic_condition(true, &battery_at(79.9, true)));
-        assert!(!saved.automatic_condition(true, &battery_at(80.0, true)));
-        saved.off_threshold = 0;
-        assert!(saved.automatic_condition(true, &battery_at(100.0, true)));
-        assert!(!saved.automatic_condition(true, &battery_at(100.0, false)));
-        saved.include_ac = true;
-        assert!(saved.automatic_condition(true, &battery_at(100.0, false)));
-        saved.threshold = 0;
-        assert!(!saved.automatic_condition(true, &battery_at(100.0, false)));
-    }
-
-    #[test]
-    fn switch_defaults_to_twenty_and_restores_the_saved_percentage() {
-        let mut saved = legacy_preferences();
-        saved.threshold = 0;
-        saved.set_on_threshold(&json!(true)).unwrap();
-        assert_eq!(saved.threshold, 20);
-        saved.set_on_threshold(&json!(50)).unwrap();
-        saved.set_on_threshold(&json!(true)).unwrap();
-        assert_eq!(saved.threshold, 50);
-        saved.set_on_threshold(&json!(false)).unwrap();
-        assert_eq!(saved.threshold, 0);
-        let mut reopened: Saved = serde_json::from_value(json!(saved)).unwrap();
-        reopened.set_on_threshold(&json!(true)).unwrap();
-        assert_eq!(reopened.threshold, 50);
-        reopened.off_threshold = 50;
-        assert!(!reopened.valid_thresholds());
-        reopened.off_threshold = 70;
-        assert!(reopened.valid_thresholds());
-        assert!(reopened.set_on_threshold(&json!(101)).is_err());
-    }
-}
+mod tests;

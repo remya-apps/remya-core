@@ -80,6 +80,15 @@ pub fn parse_unit(text: &str) -> Result<Video, String> {
     if !FITS.contains(&video.fit.as_str()) || !PAUSES.contains(&video.pause.as_str()) {
         return Err("The video background unit has invalid values".into());
     }
+    let expected = render_unit(&video);
+    let expected_command = expected.lines().find(|line| line.starts_with("ExecStart="));
+    if !text
+        .lines()
+        .filter(|line| line.starts_with("ExecStart="))
+        .eq(expected_command)
+    {
+        return Err("The video background unit's command differs from its settings".into());
+    }
     Ok(video)
 }
 
@@ -124,6 +133,7 @@ mod tests {
         assert!(unit.contains("--auto-stop --layer bottom"));
         assert!(unit.contains("keepaspect=no"));
         assert_eq!(parse_unit(&unit).unwrap(), video);
+        assert!(parse_unit(&unit.replace("Pause=stop", "Pause=keep")).is_err());
         assert!(parse_unit("[Unit]\n").is_err());
     }
 

@@ -234,7 +234,7 @@ pub struct Active {
 pub struct Snapshot {
     pub connectivity: String,
     pub connectivity_check_available: bool,
-    pub connectivity_check_enabled: bool,
+    pub connectivity_check_enabled: Option<bool>,
     pub check_uri: Option<String>,
     pub wifi_enabled: bool,
     pub wifi_hardware_enabled: bool,
@@ -354,11 +354,12 @@ pub trait Backend: Send {
     fn open(&self, uri: &str) -> Result<(), String>;
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
     version: u8,
-    connectivity_check: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    connectivity_check: Option<bool>,
     profiles: BTreeMap<String, Prefs>,
 }
 
@@ -482,6 +483,7 @@ fn validate_ip(current: &Ip, ip: &Ip) -> Result<(), String> {
 pub struct Manager<B> {
     backend: B,
     path: PathBuf,
+    writer: fn(&Path, &[u8]) -> Result<(), String>,
     saved: Option<Config>,
     snapshot: Option<Snapshot>,
     read_error: Option<String>,

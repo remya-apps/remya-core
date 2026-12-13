@@ -56,12 +56,18 @@ The service calls `GetPermissions`. A `no` disables the control with its reason 
 
 ## Reconciliation
 
-NetworkManager profiles, the radio, VPN and hotspot states follow live state.
-They are not persisted or restored. Only the connectivity-check preference in
-`network.toml` participates in managed reconciliation; see the
-[initialization contract](public-api.md#initialization-conflicts-and-scheduling).
-A conflicting or invalid saved file requires explicit resolution; failed writes
-and readback retain the last valid saved value.
+Managed refreshes save NetworkManager's detected connectivity-check preference
+and stable saved-profile preferences in `network.toml` without writing to
+NetworkManager. Profiles added or removed in NetworkManager update the stored
+inventory. Wi-Fi radio state, connection and activation state, active addressing,
+traffic and proxy values remain live observations. Profile credentials and
+temporary trial profiles are excluded from the snapshot.
+
+When NetworkManager omits the connectivity-check preference, the live value is
+null and the control is unavailable. Refresh retains any previous saved value.
+Failed readback or persistence retains the last valid snapshot and reports the
+error. An invalid saved file can still be replaced by explicitly choosing the
+system values. See the [initialization contract](public-api.md#initialization-conflicts-and-scheduling).
 
 ## Proxy
 
@@ -75,8 +81,8 @@ See [public API](public-api.md#network).
 
 ## Verification
 
-- `cargo test -p remya_network` uses a fake backend for initialization, both resolutions, failure retention, trial profiles, password validation, adapters and permissions, IP validation and reapply, priority, MAC randomization and iwd, the connectivity check, hotspot setup and toggling, VPN import, connection and removal, and Ethernet; and a GSettings memory backend for proxy modes, servers and hosts.
-- `python tests/network_smoke.py [debug|release]` runs the service on private session and system buses against a stub NetworkManager and a keyfile GSettings backend, including the radio, connecting, wrong passwords, conflicts, priority, MAC and addressing readback, the connectivity check, the hotspot, VPN connection, proxy writes, a stopped daemon, and the absence of passwords from every emitted message.
+- `cargo test -p remya_network` uses a fake backend for initialization, automatic adoption, explicit resolution, failure retention, trial profiles, password validation, adapters and permissions, IP validation and reapply, priority, MAC randomization and iwd, the connectivity check, hotspot setup and toggling, VPN import, connection and removal, and Ethernet. Proxy tests use a GSettings memory backend.
+- `python tests/network_smoke.py [debug|release]` runs the service on private session and system buses against a stub NetworkManager and a keyfile GSettings backend. It verifies adoption without NetworkManager writes, the radio, connecting, wrong passwords, priority, MAC and addressing readback, the connectivity check, the hotspot, VPN connection, proxy writes, a stopped daemon, and the absence of passwords from emitted messages.
 - `../../remya-settings/test/network_test.dart` covers the Known networks, Ethernet IP editor, hotspot setup and VPN pages; `../../remya-settings/test/service_controllers_test.dart` covers failed-write retention and unresolved conflicts in the GUI controller.
 - On a real NetworkManager 1.58, a disposable `autoconnect=no` profile was added, changed, re-keyed, put in conflict, resolved and forgotten without activating it, and real state and scans were read. A disposable WireGuard file was imported and removed through the installed service, and the real wired profile, `tailscale0` and the desktop proxy were read without changes.
 - **Not tested on a real connection:** turning the radio off, connecting, disconnecting and switching Wi-Fi networks, Ethernet disconnect, changing the addressing of a connected profile, connecting a VPN and starting the hotspot. These would interrupt the workstation's connection or broadcast a network; they have stub verification only. Captive-portal sign-in, more than one Wi-Fi adapter, DNS over TLS and the `iwd` backend have also not been run on real hardware.

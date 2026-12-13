@@ -18,6 +18,7 @@ pub use install::{install, remove};
 pub use preview::cursor_preview;
 
 use crate::ThemeTargetResult;
+use crate::files::FileChange;
 use crate::system_theme::Context;
 use apply::{apply_cursor_context, apply_icons_context, set_compositor_cursor};
 use remya_display::atomic_write;
@@ -60,6 +61,7 @@ pub struct ThemePacks {
     roots: Option<Roots>,
     targets: Vec<ThemeTargetResult>,
     error: Option<String>,
+    write_error: Option<String>,
 }
 
 pub fn is_setting(id: &str) -> bool {
@@ -76,31 +78,45 @@ impl ThemePacks {
             roots: None,
             targets: vec![],
             error: None,
+            write_error: None,
         }
     }
 
-    fn read(&mut self) -> Result<(), String> {
+    fn read(&mut self, adopt: bool) -> Result<(), String> {
         let roots = Roots::current()?;
         self.packs = list(&roots);
         self.roots = Some(roots);
-        let system = read_system();
+        self.read_selection(read_system(), adopt)
+    }
+
+    fn read_selection(&mut self, system: Result<Prefs, String>, adopt: bool) -> Result<(), String> {
         self.system = system.as_ref().ok().cloned();
-        self.saved = match fs::read_to_string(&self.saved_path) {
-            Ok(text) => Some(
-                toml::from_str(&text).map_err(|e| format!("{}: {e}", self.saved_path.display()))?,
-            ),
+        match fs::read_to_string(&self.saved_path) {
+            Ok(text) => {
+                let saved: Prefs = toml::from_str(&text)
+                    .map_err(|e| format!("{}: {e}", self.saved_path.display()))?;
+                self.saved = Some(saved);
+                if adopt
+                    && self.write_error.is_none()
+                    && let Ok(system) = &system
+                    && self.saved.as_ref() != Some(system)
+                {
+                    let updated = toml::to_string(system).map_err(|e| e.to_string())?;
+                    FileChange::replace_text(&self.saved_path, &text, updated)?;
+                    self.saved = Some(system.clone());
+                }
+            }
             // Until managed, the snapshot follows the live system.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let system = system.clone()?;
-                Some(system)
+                self.saved = self.system.clone();
             }
             Err(e) => return Err(format!("{}: {e}", self.saved_path.display())),
-        };
+        }
         system.map(|_| ())
     }
 
     pub fn refresh(&mut self) -> Result<(), String> {
-        let result = self.read();
+        let result = self.read(true);
         self.error = result.as_ref().err().cloned();
         result
     }
@@ -165,7 +181,7 @@ impl ThemePacks {
             "folders": self.roots.as_ref().map(Roots::folders),
             "user_folder": self.roots.as_ref().map(|r| r.user.display().to_string()),
             "targets": self.targets,
-            "error": self.error,
+            "error": self.error.as_ref().or(self.write_error.as_ref()),
         })
     }
 
@@ -197,9 +213,12 @@ impl ThemePacks {
     fn selection(&mut self) -> Result<Prefs, String> {
         self.refresh()?;
         if !self.conflicts().is_empty() {
-            return Err("Resolve the theme settings conflict first".into());
+            return Err(self
+                .write_error
+                .clone()
+                .unwrap_or_else(|| "The saved theme selection could not be updated".into()));
         }
-        self.saved
+        self.system
             .clone()
             .ok_or_else(|| "Theme settings are not initialized".into())
     }
@@ -226,6 +245,12 @@ impl ThemePacks {
     }
 
     fn apply(&mut self, next: &Prefs, current: &Prefs) -> Result<(), String> {
+        let result = self.write_selection(next, current);
+        self.write_error = result.as_ref().err().cloned();
+        result
+    }
+
+    fn write_selection(&mut self, next: &Prefs, current: &Prefs) -> Result<(), String> {
         let context = Context::current()?;
         let roots = Roots::current()?;
         let mut targets = vec![];
@@ -314,9 +339,13 @@ impl ThemePacks {
 
     pub fn set(&mut self, id: &str, input: &str) -> Result<Value, String> {
         let value: Value = serde_json::from_str(input).map_err(|_| invalid("Expected JSON"))?;
-        let result = self.change(id, &value).and_then(|_| {
+        let result = self.change(id, &value).and_then(|mut changed| {
             self.manage()?;
-            Ok(self.state())
+            let mut state = self.state();
+            if let Some(installed) = changed.get_mut("installed") {
+                state["installed"] = installed.take();
+            }
+            Ok(state)
         });
         if let Err(error) = &result
             && !error.starts_with("InvalidArgument:")
@@ -328,7 +357,7 @@ impl ThemePacks {
     }
 
     pub fn resolve(&mut self, source: &str) -> Result<Value, String> {
-        self.refresh()?;
+        self.read(false)?;
         let system = self
             .system
             .clone()
@@ -343,6 +372,7 @@ impl ThemePacks {
             }
             _ => return Err(invalid("Unknown resolution")),
         }
+        self.write_error = None;
         self.refresh()?;
         Ok(self.state())
     }

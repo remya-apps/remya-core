@@ -1,5 +1,5 @@
 //! Owns background and accent state: first-use initialization from the system,
-//! conflict detection, verified application, rollback, and copy cleanup.
+//! reconciliation, verified application, rollback, and copy cleanup.
 use crate::{
     accent::Accent,
     hyprpaper::{self, FITS, Image, Splash, WILDCARD},
@@ -96,6 +96,40 @@ pub struct Paths {
     pub home: Option<PathBuf>,
 }
 
+struct Observation {
+    values: Saved,
+    has_image_config: bool,
+    stable_kind: bool,
+    unit_enabled: bool,
+}
+
+impl Observation {
+    fn reconcile(&self, saved: &Saved, monitors: &[String]) -> Saved {
+        let mut next = saved.clone();
+        if self.has_image_config {
+            next.images.clone_from(&self.values.images);
+            for image in &saved.images {
+                if image.monitor != WILDCARD
+                    && !monitors.contains(&image.monitor)
+                    && !self
+                        .values
+                        .images
+                        .iter()
+                        .any(|other| other.monitor == image.monitor)
+                {
+                    next.images.push(image.clone());
+                }
+            }
+            next.splash.clone_from(&self.values.splash);
+        }
+        if self.stable_kind {
+            next.kind.clone_from(&self.values.kind);
+            next.video.clone_from(&self.values.video);
+        }
+        next
+    }
+}
+
 pub struct BackgroundManager<D: Desktop> {
     desktop: D,
     paths: Paths,
@@ -109,6 +143,7 @@ pub struct BackgroundManager<D: Desktop> {
     previews: BTreeMap<String, String>,
     read_error: Option<String>,
     operation_error: Option<String>,
+    restore_failed: bool,
     accent: Accent,
     accent_error: Option<String>,
     /// hyprpaper's file changed while a video covered it; applied on returning to image.
@@ -129,6 +164,7 @@ impl<D: Desktop> BackgroundManager<D> {
             previews: BTreeMap::new(),
             read_error: None,
             operation_error: None,
+            restore_failed: false,
             accent: Accent::default(),
             accent_error: None,
             restart_pending: false,
@@ -140,48 +176,61 @@ impl<D: Desktop> BackgroundManager<D> {
     }
 
     /// Current system values. A hyprpaper file this reader rejects blocks writes.
-    fn observe(&mut self) -> Result<Saved, String> {
+    fn observe(&mut self) -> Result<Observation, String> {
         let text = match fs::read_to_string(&self.paths.hyprpaper) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(format!("{}: {e}", self.paths.hyprpaper.display())),
         };
-        let parsed = hyprpaper::parse(&text, self.paths.home.as_deref()).map_err(|e| {
+        let parsed = hyprpaper::parse(
+            text.as_deref().unwrap_or_default(),
+            self.paths.home.as_deref(),
+        )
+        .map_err(|e| {
             let reason = format!("{}: {e}", self.paths.hyprpaper.display());
             self.write_blocked = Some(reason.clone());
             reason
         })?;
         self.write_blocked = None;
         self.comments = parsed.comments;
-        let managed = if self.desktop.unit_enabled() {
+        let unit_enabled = self.desktop.unit_enabled()?;
+        let managed = if unit_enabled {
             let unit = fs::read_to_string(self.unit_path()).map_err(|e| e.to_string())?;
             Some(video::parse_unit(&unit)?)
         } else {
             None
         };
-        let other = self
-            .desktop
-            .other_players()
+        let other_players = self.desktop.other_players();
+        let other = other_players
             .iter()
             .find_map(|(_, args)| video::parse_command_line(args));
         let active = managed.or(other);
         let remembered = self.saved.as_ref().and_then(|s| s.video.clone());
-        Ok(Saved {
-            version: 1,
-            kind: if active.is_some() { "video" } else { "image" }.into(),
-            images: parsed.images,
-            video: active.or(remembered),
-            splash: parsed.splash,
+        Ok(Observation {
+            values: Saved {
+                version: 1,
+                kind: if active.is_some() { "video" } else { "image" }.into(),
+                images: parsed.images,
+                video: active.or(remembered),
+                splash: parsed.splash,
+            },
+            has_image_config: text.is_some(),
+            stable_kind: unit_enabled || (other_players.is_empty() && text.is_some()),
+            unit_enabled,
         })
     }
 
     pub fn refresh(&mut self) -> Result<(), String> {
-        let result = self.refresh_inner();
+        self.refresh_snapshot(true)
+    }
+
+    fn refresh_snapshot(&mut self, adopt: bool) -> Result<(), String> {
+        let result = self.refresh_inner(adopt);
         self.read_error = result.as_ref().err().cloned();
         result
     }
 
-    fn refresh_inner(&mut self) -> Result<(), String> {
+    fn refresh_inner(&mut self, adopt: bool) -> Result<(), String> {
         let loaded: Option<Saved> = match fs::read_to_string(&self.paths.config) {
             Ok(text) => Some(
                 toml::from_str(&text)
@@ -192,18 +241,25 @@ impl<D: Desktop> BackgroundManager<D> {
         };
         if let Some(saved) = &loaded {
             validate(saved)?;
-            self.saved = loaded.clone();
         }
         self.saved = loaded.clone();
         let observed = self.observe()?;
-        if loaded.is_none() {
-            // Until managed, the snapshot follows the live desktop.
-            self.saved = Some(observed.clone());
-        }
         self.monitors = self.desktop.monitors()?;
         self.active = self.desktop.active_images().unwrap_or_default();
-        self.warnings = self.collect_warnings(&observed);
-        self.observed = Some(observed);
+        self.warnings = self.collect_warnings(&observed.values, observed.unit_enabled);
+        self.observed = Some(observed.values.clone());
+        match loaded {
+            Some(saved) if adopt && !self.restore_failed => {
+                let next = observed.reconcile(&saved, &self.monitors);
+                if next.stable() != saved.stable() {
+                    validate(&next)?;
+                    self.persist(&next)?;
+                    self.saved = Some(next);
+                }
+            }
+            None => self.saved = Some(observed.values),
+            Some(_) => {}
+        }
         self.refresh_previews();
         self.refresh_accent();
         Ok(())
@@ -218,14 +274,14 @@ impl<D: Desktop> BackgroundManager<D> {
         Ok(())
     }
 
-    fn collect_warnings(&self, observed: &Saved) -> Vec<String> {
+    fn collect_warnings(&self, observed: &Saved, unit_enabled: bool) -> Vec<String> {
         let mut warnings = self
             .desktop
             .layers()
             .map(|layers| layer_warnings(&layers))
             .unwrap_or_default();
         if observed.kind == "video" && !self.desktop.unit_active() {
-            warnings.push(if self.desktop.unit_enabled() {
+            warnings.push(if unit_enabled {
                 "The video background is enabled but mpvpaper is not running.".to_owned()
             } else {
                 "Another program started this video background; it can replace it again.".to_owned()
@@ -305,14 +361,25 @@ impl<D: Desktop> BackgroundManager<D> {
 
     fn has_conflict(&self) -> bool {
         match (&self.saved, &self.observed) {
-            (Some(saved), Some(observed)) => saved.stable() != observed.stable(),
+            (Some(saved), Some(observed)) => {
+                let mut comparable = saved.clone();
+                comparable.images.retain(|image| {
+                    image.monitor == WILDCARD
+                        || self.monitors.contains(&image.monitor)
+                        || observed
+                            .images
+                            .iter()
+                            .any(|other| other.monitor == image.monitor)
+                });
+                comparable.stable() != observed.stable()
+            }
             _ => false,
         }
     }
 
     /// Adopt the system's values, or apply the saved ones with readback.
     pub fn resolve(&mut self, source: &str) -> Result<(), String> {
-        self.refresh()?;
+        self.refresh_snapshot(false)?;
         let observed = self
             .observed
             .clone()
@@ -325,6 +392,7 @@ impl<D: Desktop> BackgroundManager<D> {
             "system" => {
                 self.persist(&observed)?;
                 self.saved = Some(observed);
+                self.restore_failed = false;
                 self.operation_error = None;
                 self.refresh()
             }

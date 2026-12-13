@@ -7,7 +7,112 @@ struct DatePreferences {
     time_servers: Vec<String>,
 }
 
+const PREFERENCES: &[&str] = &["timezone", "ntp", "time_servers"];
+
 impl State {
+    pub(super) fn refresh_date(&mut self) -> Result<clock::DateTimeState, String> {
+        self.refresh_date_with(true, clock::read_date_time, clock::is_valid_timezone)
+    }
+
+    pub(super) fn observe_date(&mut self) -> Result<clock::DateTimeState, String> {
+        self.refresh_date_with(false, clock::read_date_time, clock::is_valid_timezone)
+    }
+
+    fn refresh_date_with(
+        &mut self,
+        adopt: bool,
+        read: impl FnOnce() -> Result<clock::DateTimeState, String>,
+        valid_zone: impl Fn(&str) -> Result<bool, String>,
+    ) -> Result<clock::DateTimeState, String> {
+        let result = (|| {
+            let observed = read()?;
+            let actual = prefs(&observed);
+            let path = self.date_file();
+            let loaded = load(&path)?;
+            let mut saved = actual.clone();
+            if let Some(value) = &loaded {
+                let table = value.as_object().ok_or("Invalid date/time configuration")?;
+                if value["version"] != 1
+                    || table
+                        .keys()
+                        .any(|k| k != "version" && !PREFERENCES.contains(&k.as_str()))
+                {
+                    return Err("Invalid date/time configuration".into());
+                }
+                for (key, value) in table {
+                    if key != "version" {
+                        saved[key] = value.clone();
+                    }
+                }
+            }
+            validate_date(&saved, &valid_zone)?;
+            self.saved = saved;
+            self.set_date(&observed)?;
+            if adopt
+                && loaded.is_some()
+                && self.date_reconcile_error.is_none()
+                && actual != self.saved
+            {
+                validate_date(&actual, &valid_zone)?;
+                if load(&path)? != loaded {
+                    return Err("The saved date/time preferences changed during readback".into());
+                }
+                self.save_date(observed.clone(), PREFERENCES)?;
+            }
+            Ok(observed)
+        })();
+        self.date_error = result.as_ref().err().cloned();
+        result
+    }
+
+    fn set_date(&mut self, state: &clock::DateTimeState) -> Result<(), String> {
+        let mut map = serde_json::to_value(state).map_err(|e| e.to_string())?;
+        map["unix_micros"] = json!(state.unix_micros.to_string());
+        map["saved_timezone"] = self.saved["timezone"].clone();
+        map["saved"] = self.saved.clone();
+        map["conflict"] = json!(prefs(state) != self.saved);
+        map["restart_suggested"] = json!(self.restart_suggested);
+        self.date = map;
+        Ok(())
+    }
+
+    pub(super) fn save_date(
+        &mut self,
+        state: clock::DateTimeState,
+        keys: &[&str],
+    ) -> Result<Value, String> {
+        let values = prefs(&state);
+        let mut next = self.saved.clone();
+        for key in keys {
+            next[*key] = values[*key].clone();
+        }
+        let mut file = next.clone();
+        file["version"] = json!(1);
+        write(&self.date_file(), &file)?;
+        self.saved = next;
+        self.date_error = None;
+        self.date_reconcile_error = None;
+        self.set_date(&state)?;
+        Ok(self.date_state())
+    }
+
+    pub(super) fn apply_date_request(
+        &mut self,
+        request: Request,
+        keys: &[&str],
+    ) -> Result<Value, String> {
+        let result = self
+            .privileged(request)
+            .and_then(|observed| self.save_date(observed, keys));
+        if let Err(error) = &result {
+            self.date_reconcile_error = Some(error.clone());
+            if let Ok(observed) = clock::read_date_time() {
+                self.set_date(&observed)?;
+            }
+        }
+        result
+    }
+
     pub(super) fn resolve_saved_date(
         &mut self,
         before: clock::DateTimeState,
@@ -39,7 +144,7 @@ impl State {
             if managed || path.try_exists().map_err(|error| error.to_string())? {
                 self.set_date(&observed)?;
             } else {
-                self.save_date(observed, &["timezone", "ntp", "time_servers"])?;
+                self.save_date(observed, PREFERENCES)?;
             }
             Ok(())
         })();
@@ -51,6 +156,18 @@ impl State {
         }
         result
     }
+}
+
+fn validate_date(
+    value: &Value,
+    valid_zone: impl Fn(&str) -> Result<bool, String>,
+) -> Result<(), String> {
+    let preferences: DatePreferences = serde_json::from_value(value.clone())
+        .map_err(|error| format!("Invalid date/time preferences: {error}"))?;
+    if !valid_zone(&preferences.timezone)? {
+        return Err("Invalid date/time timezone".into());
+    }
+    clock::validate_time_servers(&preferences.time_servers)
 }
 
 fn reapply(
@@ -237,6 +354,49 @@ mod tests {
         })
     }
 
+    fn refresh(state: &mut State, clock: &FakeClock) -> Result<clock::DateTimeState, String> {
+        state.refresh_date_with(
+            true,
+            || Ok(clock.state.clone()),
+            |zone| Ok(["UTC", "Asia/Taipei"].contains(&zone)),
+        )
+    }
+
+    #[test]
+    fn managed_refresh_adopts_only_persistent_readback() {
+        let root = tempfile::tempdir().unwrap();
+        let mut state = State::new(Roots::detect(Some(root.path().into())).unwrap());
+        let fake = FakeClock::backend();
+        refresh(&mut state, &fake.borrow()).unwrap();
+        assert!(!state.date_file().exists());
+
+        let (mut state, original) = managed(&root, true, "new.example");
+        fake.borrow_mut().state.sync_error = Some("No active NTP server".into());
+        refresh(&mut state, &fake.borrow()).unwrap();
+        assert_eq!(state.date_state()["saved_timezone"], "UTC");
+        assert_eq!(state.date_state()["saved"]["ntp"], false);
+        assert_eq!(
+            state.date_state()["saved"]["time_servers"],
+            json!(["old.example"])
+        );
+        assert_eq!(state.date_state()["sync_error"], "No active NTP server");
+        assert_eq!(state.date_state()["conflict"], false);
+        assert!(fake.borrow().calls.is_empty());
+        let updated = fs::read_to_string(state.date_file()).unwrap();
+        assert_ne!(updated, original);
+
+        fake.borrow_mut().state.unix_micros = 42;
+        fake.borrow_mut().state.active_time_server = "active.example".into();
+        refresh(&mut state, &fake.borrow()).unwrap();
+        assert_eq!(state.date_state()["unix_micros"], "42");
+        assert_eq!(fs::read_to_string(state.date_file()).unwrap(), updated);
+
+        fake.borrow_mut().state.time_servers = vec!["invalid:port".into()];
+        assert!(refresh(&mut state, &fake.borrow()).is_err());
+        assert!(state.date_state()["error"].is_string());
+        assert_eq!(fs::read_to_string(state.date_file()).unwrap(), updated);
+    }
+
     #[test]
     fn verifies_saved_preferences_with_either_final_ntp_mode() {
         for enabled in [false, true] {
@@ -268,6 +428,11 @@ mod tests {
         assert_eq!(state.date_state()["timezone"], "UTC");
         assert_eq!(state.date_state()["ntp"], false);
         assert_eq!(state.date_state()["time_servers"], json!(["old.example"]));
+        assert_eq!(state.date_state()["conflict"], true);
+        assert_eq!(fs::read_to_string(state.date_file()).unwrap(), original);
+
+        refresh(&mut state, &fake.borrow()).unwrap();
+        assert_eq!(state.date_state()["error"], error);
         assert_eq!(state.date_state()["conflict"], true);
         assert_eq!(fs::read_to_string(state.date_file()).unwrap(), original);
 

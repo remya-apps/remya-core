@@ -247,12 +247,10 @@ pub fn differences(saved: &Prefs, observed: &Prefs) -> Vec<String> {
     FIELDS
         .iter()
         .filter(|field| {
-            if (inactive(saved) || inactive(observed)) && !["disabled", "mirror"].contains(field) {
+            if inactive(observed) && !["disabled", "mirror"].contains(field) {
                 return false;
             }
-            if (mirrored(saved) || mirrored(observed))
-                && ["position", "mode", "scale", "transform"].contains(field)
-            {
+            if mirrored(observed) && ["position", "mode", "scale", "transform"].contains(field) {
                 return false;
             }
             !same(

@@ -1,5 +1,6 @@
 //! Text size: GNOME's `text-scaling-factor`, which GTK 3, GTK 4 and Flutter apps
 //! follow. Settings keeps its own copy in `text-size.toml` for reconciliation.
+use crate::files::FileChange;
 use crate::system_theme::{AppearancePlan, Context, setting_change};
 use gio::glib::variant::ToVariant;
 use gio::prelude::*;
@@ -30,7 +31,11 @@ fn read_context(context: &Context) -> Result<f64, String> {
     if !schema.has_key(KEY) {
         return Err(format!("GNOME interface settings have no {KEY} key"));
     }
-    Ok(settings.double(KEY))
+    let scale = settings.double(KEY);
+    if !SCALES.contains(&scale) {
+        return Err("The system text scaling factor is outside the supported range".into());
+    }
+    Ok(scale)
 }
 
 fn apply_context(context: &Context, scale: f64) -> Result<(), String> {
@@ -57,6 +62,7 @@ pub struct TextSize {
     saved: Option<f64>,
     system: Option<f64>,
     error: Option<String>,
+    write_error: Option<String>,
 }
 
 pub fn is_setting(id: &str) -> bool {
@@ -70,30 +76,44 @@ impl TextSize {
             saved: None,
             system: None,
             error: None,
+            write_error: None,
         }
     }
 
-    fn read(&mut self, context: Result<&Context, &String>) -> Result<(), String> {
+    fn read(&mut self, context: Result<&Context, &String>, adopt: bool) -> Result<(), String> {
         let system = context.map_err(String::clone).and_then(read_context);
         self.system = system.as_ref().ok().copied();
-        self.saved = match fs::read_to_string(&self.saved_path) {
-            Ok(text) => Some(
-                toml::from_str::<Prefs>(&text)
+        match fs::read_to_string(&self.saved_path) {
+            Ok(text) => {
+                let saved = toml::from_str::<Prefs>(&text)
                     .map_err(|e| format!("{}: {e}", self.saved_path.display()))?
-                    .text_scaling_factor,
-            ),
+                    .text_scaling_factor;
+                if !SCALES.contains(&saved) {
+                    return Err(
+                        "The saved text scaling factor is outside the supported range".into(),
+                    );
+                }
+                self.saved = Some(saved);
+                if adopt
+                    && self.write_error.is_none()
+                    && let Ok(scale) = system
+                    && scale != saved
+                {
+                    FileChange::replace_text(&self.saved_path, &text, Self::serialize(scale)?)?;
+                    self.saved = Some(scale);
+                }
+            }
             // Until managed, the snapshot follows the live system.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let system = system.clone()?;
-                Some(system)
+                self.saved = self.system;
             }
             Err(e) => return Err(format!("{}: {e}", self.saved_path.display())),
-        };
+        }
         system.map(|_| ())
     }
 
     fn refresh_with(&mut self, context: Result<&Context, &String>) -> Result<(), String> {
-        let result = self.read(context);
+        let result = self.read(context, true);
         self.error = result.as_ref().err().cloned();
         result
     }
@@ -112,11 +132,14 @@ impl TextSize {
     }
 
     fn save(&self, scale: f64) -> Result<(), String> {
-        let text = toml::to_string(&Prefs {
+        atomic_write(&self.saved_path, Self::serialize(scale)?.as_bytes())
+    }
+
+    fn serialize(scale: f64) -> Result<String, String> {
+        toml::to_string(&Prefs {
             text_scaling_factor: scale,
         })
-        .map_err(|e| e.to_string())?;
-        atomic_write(&self.saved_path, text.as_bytes())
+        .map_err(|e| e.to_string())
     }
 
     fn conflict(&self) -> bool {
@@ -132,7 +155,7 @@ impl TextSize {
             "conflict": self.conflict(),
             "conflicts": if self.conflict() { vec![SCALE] } else { vec![] },
             "range": [SCALES.start(), SCALES.end()],
-            "error": self.error,
+            "error": self.error.as_ref().or(self.write_error.as_ref()),
         })
     }
 
@@ -152,11 +175,13 @@ impl TextSize {
                 )
             })?;
         self.refresh_with(Ok(context))?;
-        if self.conflict() {
-            return Err("Resolve the text size conflict first".into());
-        }
-        apply_context(context, scale)?;
-        self.save(scale)
+        self.apply(context, scale)
+    }
+
+    fn apply(&mut self, context: &Context, scale: f64) -> Result<(), String> {
+        let result = apply_context(context, scale).and_then(|()| self.save(scale));
+        self.write_error = result.as_ref().err().cloned();
+        result
     }
 
     fn set_with(
@@ -181,20 +206,17 @@ impl TextSize {
     }
 
     fn resolve_with(&mut self, context: &Context, source: &str) -> Result<Value, String> {
-        self.refresh_with(Ok(context))?;
+        self.read(Ok(context), false)?;
         let system = self.system.ok_or("The system text size cannot be read")?;
         match source {
             "system" => self.save(system)?,
             "settings" => {
                 let saved = self.saved.ok_or("Nothing is saved yet")?;
-                if let Err(error) = apply_context(context, saved) {
-                    self.error = Some(error.clone());
-                    return Err(error);
-                }
-                self.save(saved)?;
+                self.apply(context, saved)?;
             }
             _ => return Err("InvalidArgument:Unknown resolution".into()),
         }
+        self.write_error = None;
         self.refresh_with(Ok(context))?;
         Ok(self.state())
     }
@@ -209,7 +231,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn first_use_adopts_then_conflicts_resolve_both_ways_and_failures_stay() {
+    fn refresh_adopts_valid_changes_only_for_an_existing_snapshot() {
         let dir = tempfile::tempdir().unwrap();
         let context = crate::system_theme::tests::context(&dir.path().join("config"));
         let gnome = context.gnome.as_ref().unwrap();
@@ -233,32 +255,62 @@ mod tests {
         assert!(text.set_with(ctx, "\"big\"").is_err());
         assert_eq!(gnome.double(KEY), 1.5);
 
-        // Another tool changes the system: both values are kept until resolved.
         gnome.set_double(KEY, 2.0).unwrap();
         text.refresh_with(ctx).unwrap();
         let state = text.state();
-        assert_eq!(state["conflicts"], json!([SCALE]));
+        assert_eq!(state["conflicts"], json!([]));
         assert_eq!(
             (
                 state["saved"][SCALE].clone(),
                 state["system"][SCALE].clone()
             ),
-            (json!(1.5), json!(2.0))
+            (json!(2.0), json!(2.0))
         );
-        assert!(text.set_with(ctx, "1.0").unwrap_err().contains("conflict"));
-        assert!(text.state()["error"].as_str().unwrap().contains("conflict"));
         assert_eq!(gnome.double(KEY), 2.0);
-        text.resolve_with(&context, "settings").unwrap();
-        assert_eq!(gnome.double(KEY), 1.5);
-        gnome.set_double(KEY, 0.75).unwrap();
-        text.resolve_with(&context, "system").unwrap();
-        assert_eq!(text.state()["options"][SCALE], 0.75);
-        assert_eq!(text.state()["conflict"], false);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "text_scaling_factor = 2.0\n"
+        );
+        assert!(text.refresh_with(Err(&"no schema".to_owned())).is_err());
+        assert_eq!(text.state()["saved"][SCALE], 2.0);
+        assert_eq!(text.state()["error"], "no schema");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "text_scaling_factor = 2.0\n"
+        );
+
+        text.set_with(ctx, "1.0").unwrap();
+        assert_eq!(gnome.double(KEY), 1.0);
+        fs::remove_file(&path).unwrap();
+        text.refresh_with(ctx).unwrap();
+        assert!(!path.exists());
 
         // Failed detection leaves a fresh configuration uninitialized.
         let mut fresh = TextSize::new(dir.path().join("fresh.toml"));
         assert!(fresh.refresh_with(Err(&"no schema".to_owned())).is_err());
         assert!(!dir.path().join("fresh.toml").exists());
         assert_eq!(fresh.state()["error"], "no schema");
+    }
+
+    #[test]
+    fn failed_host_write_keeps_the_saved_scale_through_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut context = crate::system_theme::tests::context(&dir.path().join("config"));
+        let schema = context.gnome.as_ref().unwrap().settings_schema().unwrap();
+        let locked = gio::null_settings_backend_new();
+        context.gnome = Some(gio::Settings::new_full(&schema, Some(&locked), None));
+        let path = dir.path().join("text-size.toml");
+        let mut text = TextSize::new(path.clone());
+        text.save(1.5).unwrap();
+
+        let error = text.resolve_with(&context, "settings").unwrap_err();
+        text.refresh_with(Ok(&context)).unwrap();
+        assert_eq!(text.state()["error"], error);
+        assert_eq!(text.state()["saved"][SCALE], 1.5);
+        assert_eq!(text.state()["system"][SCALE], 1.0);
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            "text_scaling_factor = 1.5\n"
+        );
     }
 }

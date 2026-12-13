@@ -2,6 +2,38 @@
 use super::*;
 
 impl<H: Hypr> Input<H> {
+    /// Store verified live preferences without editing either Hyprland file.
+    pub(crate) fn adopt_observed(&mut self, approximate: &BTreeSet<&str>) -> Result<(), String> {
+        let Some(saved) = &self.saved else {
+            return Ok(());
+        };
+        let mut next = saved.clone();
+        for opt in self.group.options {
+            let value = &self.observed.options[opt.id];
+            if next.options.get(opt.id).is_none_or(|old| !same(old, value))
+                && !approximate.contains(opt.id)
+                && opt.accepts_readback(value)
+            {
+                next.options.insert(opt.id.to_owned(), value.clone());
+            }
+        }
+        if let Some(file) = &self.observed.file
+            && file.rules != saved.rules
+            && rules::verifies_workspace_rules(
+                &file.rules,
+                &saved.rules,
+                &self.observed.workspace_rules,
+            )
+        {
+            next.rules.clone_from(&file.rules);
+        }
+        if next != *saved {
+            self.save(&next)?;
+            self.saved = Some(next);
+        }
+        Ok(())
+    }
+
     pub(crate) fn current(&mut self) -> Result<(Saved, File), String> {
         self.refresh()?;
         if let Some(reason) = &self.write_blocked {
@@ -68,9 +100,9 @@ impl<H: Hypr> Input<H> {
         owned.env = next.env.clone();
         owned.window_rules = next.window_rules.clone();
         let result = (|| {
-            let (options, _) = self.read_options()?;
+            let options = self.read_options()?;
             for opt in &changed {
-                if !same(&options[opt.id], &next.options[opt.id]) {
+                if !same(&options.values[opt.id], &next.options[opt.id]) {
                     return Err(format!("Hyprland did not apply {}", opt.name));
                 }
             }

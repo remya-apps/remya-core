@@ -6,6 +6,7 @@ impl<B: Backend> Manager<B> {
         Self {
             backend,
             path,
+            writer: atomic_write,
             saved: None,
             snapshot: None,
             read_error: None,
@@ -17,29 +18,28 @@ impl<B: Backend> Manager<B> {
         }
     }
 
-    pub(crate) fn persist(&self, config: &Config) -> Result<(), String> {
+    fn persist(&self, config: &Config) -> Result<(), String> {
         let bytes = toml::to_string(config).map_err(|e| e.to_string())?;
-        atomic_write(&self.path, bytes.as_bytes())
+        (self.writer)(&self.path, bytes.as_bytes())
     }
 
-    fn observed(snapshot: &Snapshot) -> Config {
-        Config {
+    fn observed(&self) -> Result<Config, String> {
+        let snapshot = self.snapshot()?;
+        Ok(Config {
             version: CONFIG_VERSION,
-            connectivity_check: snapshot.connectivity_check_enabled,
+            connectivity_check: snapshot
+                .connectivity_check_enabled
+                .or_else(|| self.saved.as_ref()?.connectivity_check),
             profiles: snapshot
                 .profiles
                 .iter()
                 .filter(|p| !p.unsaved)
                 .map(|p| (p.uuid.clone(), p.into()))
                 .collect(),
-        }
+        })
     }
 
-    fn load_saved(&mut self, observed: &Config) -> Result<(), String> {
-        if !self.path.try_exists().map_err(|e| e.to_string())? {
-            self.saved = Some(observed.clone());
-            return Ok(());
-        }
+    fn load_saved(&self) -> Result<Option<Config>, String> {
         match fs::read_to_string(&self.path) {
             Ok(text) => {
                 let invalid = |e: toml::de::Error| format!("Invalid network configuration: {e}");
@@ -51,37 +51,19 @@ impl<B: Backend> Manager<B> {
                         "The saved network configuration is from another Settings version".into(),
                     );
                 }
-                self.saved = Some(toml::from_str(&text).map_err(invalid)?);
+                Ok(Some(toml::from_str(&text).map_err(invalid)?))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                self.saved = Some(observed.clone());
-            }
-            Err(e) => return Err(e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
         }
-        Ok(())
     }
 
-    /// Profile inventory belongs to NetworkManager: a saved entry cannot recreate
-    /// a deleted profile without its secrets, so additions and removals are adopted.
-    fn adopt_inventory(&mut self, observed: &Config) -> Result<(), String> {
-        let Some(saved) = &mut self.saved else {
-            return Ok(());
-        };
-        let before = saved.profiles.len();
-        saved
-            .profiles
-            .retain(|uuid, _| observed.profiles.contains_key(uuid));
-        let mut changed = saved.profiles.len() != before;
-        for (uuid, prefs) in &observed.profiles {
-            if !saved.profiles.contains_key(uuid) {
-                saved.profiles.insert(uuid.clone(), prefs.clone());
-                changed = true;
-            }
-        }
-        if changed {
-            let copy = saved.clone();
-            return self.persist(&copy);
-        }
+    pub(crate) fn save_system(&mut self) -> Result<(), String> {
+        let observed = self.observed()?;
+        let result = self.persist(&observed);
+        self.config_error = result.as_ref().err().cloned();
+        result?;
+        self.saved = Some(observed);
         Ok(())
     }
 
@@ -149,21 +131,32 @@ impl<B: Backend> Manager<B> {
         }
     }
 
-    pub fn refresh(&mut self) -> Result<(), String> {
-        let snapshot = match self.backend.read() {
-            Ok(snapshot) => snapshot,
+    pub(crate) fn read_snapshot(&mut self) -> Result<(), String> {
+        match self.backend.read() {
+            Ok(snapshot) => {
+                self.snapshot = Some(snapshot);
+                self.read_error = None;
+                Ok(())
+            }
             Err(error) => {
                 self.snapshot = None;
                 self.read_error = Some(error.clone());
-                return Err(error);
+                Err(error)
             }
-        };
-        self.read_error = None;
-        let observed = Self::observed(&snapshot);
-        self.snapshot = Some(snapshot);
-        let result = self
-            .load_saved(&observed)
-            .and_then(|()| self.adopt_inventory(&observed));
+        }
+    }
+
+    pub fn refresh(&mut self) -> Result<(), String> {
+        self.read_snapshot()?;
+        let result = (|| {
+            self.saved = self.load_saved()?;
+            let observed = self.observed()?;
+            if self.saved.is_some() && self.saved.as_ref() != Some(&observed) {
+                self.persist(&observed)?;
+            }
+            self.saved = Some(observed);
+            Ok(())
+        })();
         self.config_error = result.err();
         self.settle(false);
         self.settle(true);
@@ -177,7 +170,7 @@ impl<B: Backend> Manager<B> {
             return Err(error.clone());
         }
         if !self.path.try_exists().map_err(|e| e.to_string())? {
-            self.persist(self.saved.as_ref().ok_or("Network cannot be detected")?)?;
+            self.save_system()?;
         }
         Ok(())
     }
@@ -224,43 +217,41 @@ impl<B: Backend> Manager<B> {
         let (Some(saved), Some(snapshot)) = (&self.saved, &self.snapshot) else {
             return vec![];
         };
-        let mut result = vec![];
-        if saved.connectivity_check != snapshot.connectivity_check_enabled {
-            result.push(json!({"uuid":null,"name":"Internet connectivity check",
-                "saved":saved.connectivity_check,"system":snapshot.connectivity_check_enabled}));
+        let mut conflicts = vec![];
+        if let Some((expected, actual)) = saved
+            .connectivity_check
+            .zip(snapshot.connectivity_check_enabled)
+            && expected != actual
+        {
+            conflicts.push(json!({"uuid":null,"name":"Internet connectivity check",
+                "saved":expected,"system":actual}));
         }
-        for profile in &snapshot.profiles {
+        for profile in snapshot.profiles.iter().filter(|p| !p.unsaved) {
             let Some(prefs) = saved.profiles.get(&profile.uuid) else {
                 continue;
             };
             let actual = Prefs::from(profile);
             if *prefs != actual {
-                result.push(
+                conflicts.push(
                     json!({"uuid":profile.uuid,"name":profile.name,"saved":prefs,"system":actual}),
                 );
             }
         }
-        result
-    }
-
-    pub fn conflict(&self) -> bool {
-        !self.conflicts().is_empty()
+        conflicts
     }
 
     fn writable(&self) -> bool {
         self.saved.is_some() && self.read_error.is_none() && self.config_error.is_none()
     }
 
-    /// Preference writes need a valid saved configuration that agrees with the system.
+    /// Preference writes need a valid saved configuration.
     pub(crate) fn guard_preferences(&mut self) -> Result<(), String> {
         self.refresh()?;
         if !self.writable() {
-            return Err("Network configuration is not writable".into());
-        }
-        if self.conflict() {
-            return Err(
-                "Conflict:Resolve the saved and system network conflict before changing it".into(),
-            );
+            return Err(self
+                .config_error
+                .clone()
+                .unwrap_or_else(|| "Network configuration is not writable".into()));
         }
         Ok(())
     }
@@ -404,50 +395,62 @@ impl<B: Backend> Manager<B> {
     }
 
     pub fn resolve(&mut self, source: &str) -> Result<Value, String> {
-        let _ = self.refresh();
-        self.snapshot()?;
+        self.read_snapshot()?;
         match source {
             // Also replaces an unreadable file, by the user's explicit choice.
             "system" => {
-                let observed = Self::observed(self.snapshot()?);
-                self.persist(&observed)?;
-                self.saved = Some(observed);
-                self.config_error = None;
+                self.saved = self.load_saved().unwrap_or_else(|_| self.saved.clone());
             }
             "settings" => {
-                if !self.writable() {
-                    return Err("Network configuration is not writable".into());
-                }
+                let loaded = self.load_saved();
+                self.config_error = loaded.as_ref().err().cloned();
+                self.saved = loaded?;
                 self.allowed("settings.modify.system", "change saved connections")?;
-                let saved = self.saved.clone().ok_or("Network configuration missing")?;
-                if saved.connectivity_check != self.snapshot()?.connectivity_check_enabled {
-                    self.backend
-                        .set_connectivity_check(saved.connectivity_check)?;
-                }
-                let mut reapply = vec![];
-                for profile in self.snapshot()?.profiles.clone() {
-                    let Some(prefs) = saved.profiles.get(&profile.uuid) else {
-                        continue;
-                    };
-                    if *prefs != Prefs::from(&profile) {
-                        self.backend
-                            .update(&profile.path, &Change::Prefs(Box::new(prefs.clone())))?;
-                        if prefs.ip != profile.ip {
-                            reapply.push(profile.uuid);
-                        }
-                    }
-                }
-                self.refresh()?;
-                if self.conflict() {
-                    return Err("NetworkManager readback does not match the saved values".into());
-                }
-                for uuid in reapply {
-                    self.reapply(&uuid)?;
+                if let Some(saved) = self.saved.clone() {
+                    self.restore(&saved)?;
                 }
             }
             _ => return Err(invalid("Unknown resolution")),
         }
-        self.manage()?;
+        self.save_system()?;
         Ok(self.state())
+    }
+
+    fn restore(&mut self, saved: &Config) -> Result<(), String> {
+        let connectivity_check = saved
+            .connectivity_check
+            .zip(self.snapshot()?.connectivity_check_enabled);
+        let check_changed = connectivity_check.filter(|(expected, actual)| expected != actual);
+        if let Some((expected, _)) = check_changed {
+            self.backend.set_connectivity_check(expected)?;
+        }
+        let mut changed = vec![];
+        for profile in self.snapshot()?.profiles.iter().filter(|p| !p.unsaved) {
+            let Some(prefs) = saved.profiles.get(&profile.uuid) else {
+                continue;
+            };
+            if *prefs != Prefs::from(profile) {
+                self.backend
+                    .update(&profile.path, &Change::Prefs(Box::new(prefs.clone())))?;
+                changed.push((profile.uuid.clone(), prefs.ip != profile.ip, prefs));
+            }
+        }
+        self.read_snapshot()?;
+        if let Some((expected, _)) = check_changed
+            && self.snapshot()?.connectivity_check_enabled != Some(expected)
+        {
+            return Err("NetworkManager readback does not match the saved values".into());
+        }
+        for (uuid, _, prefs) in &changed {
+            if Prefs::from(&self.profile(uuid)?) != **prefs {
+                return Err("NetworkManager readback does not match the saved values".into());
+            }
+        }
+        for (uuid, ip_changed, _) in changed {
+            if ip_changed {
+                self.reapply(&uuid)?;
+            }
+        }
+        Ok(())
     }
 }

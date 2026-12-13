@@ -59,6 +59,28 @@ fn trim_allocator() {
     }
 }
 
+/// Publish a changed snapshot after periodic reconciliation even when
+/// no client initiated a Set or Resolve.
+fn refresh_topics(s: &state::State) -> [(&'static str, serde_json::Value); 15] {
+    [
+        ("startup", s.startup.state()),
+        ("cameras", s.cameras.state()),
+        ("sound", s.sound.state()),
+        ("night-light", s.night_light.state()),
+        ("network", s.network.state()),
+        ("accent", s.accent_state()),
+        ("appearance", s.appearance.state()),
+        ("theme", s.theme_state()),
+        ("default-apps", s.default_apps.state()),
+        ("input", s.input.state()),
+        ("desktop", s.desktop.state()),
+        ("language", s.language.state()),
+        ("themes", s.themes.state()),
+        ("text-size", s.text_size.state()),
+        ("power", s.power.state()),
+    ]
+}
+
 /// Capture change payloads with the operation's state on the worker, so
 /// broadcasting them on the main loop never needs the system-feature lock.
 fn changed_payloads(
@@ -570,39 +592,14 @@ fn run() -> Result<(), String> {
             }
             {
                 let mut s = refresh_state.lock().unwrap();
-                let before = s.theme_state();
-                let appearance = s.appearance.state();
                 let errors = s.theme_error.clone();
-                let accent = s.accent_state();
-                let network = s.network.state();
-                let night_light = s.night_light.state();
-                let sound = s.sound.state();
-                let cameras = s.cameras.state();
-                let startup = s.startup.state();
+                let before = refresh_topics(&s);
                 s.refresh();
-                if s.startup.state() != startup {
-                    signal(&refresh_bus, "startup", &s.startup.state());
-                }
-                if s.cameras.state() != cameras {
-                    signal(&refresh_bus, "cameras", &s.cameras.state());
-                }
-                if s.sound.state() != sound {
-                    signal(&refresh_bus, "sound", &s.sound.state());
-                }
-                if s.night_light.state() != night_light {
-                    signal(&refresh_bus, "night-light", &s.night_light.state());
-                }
-                if s.network.state() != network {
-                    signal(&refresh_bus, "network", &s.network.state());
-                }
-                if s.accent_state() != accent {
-                    signal(&refresh_bus, "accent", &s.accent_state());
-                }
-                if s.appearance.state() != appearance {
-                    signal(&refresh_bus, "appearance", &s.appearance.state());
-                }
-                if s.theme_state() != before {
-                    signal(&refresh_bus, "theme", &s.theme_state());
+                for ((topic, previous), (_, current)) in before.into_iter().zip(refresh_topics(&s))
+                {
+                    if previous != current {
+                        signal(&refresh_bus, topic, &current);
+                    }
                 }
                 if s.theme_error != errors {
                     signal(

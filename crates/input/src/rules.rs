@@ -47,6 +47,40 @@ pub(crate) fn rules_match(
     present && gone
 }
 
+pub(crate) fn verifies_workspace_rules(
+    next: &[WorkspaceRule],
+    before: &[WorkspaceRule],
+    live: &[Value],
+) -> bool {
+    let mut live_selectors = BTreeSet::new();
+    if !live.iter().all(|entry| {
+        entry["workspaceString"]
+            .as_str()
+            .is_some_and(|workspace| !workspace.is_empty() && live_selectors.insert(workspace))
+    }) {
+        return false;
+    }
+    let mut selectors = BTreeSet::new();
+    let valid = next.iter().all(|rule| {
+        selectors.insert(rule.workspace.as_str())
+            && validate_rule(&json!(rule)).is_ok_and(|(validated, _)| validated == *rule)
+    });
+    // With no fields, the selector itself is the only evidence of an old rule.
+    let removed = before
+        .iter()
+        .filter(|rule| {
+            rule.monitor.is_empty()
+                && !rule.default
+                && !rule.persistent
+                && rule.default_name.is_empty()
+        })
+        .all(|rule| {
+            selectors.contains(rule.workspace.as_str())
+                || !live_selectors.contains(rule.workspace.as_str())
+        });
+    valid && removed && rules_match(next, before, live)
+}
+
 /// A checked rule and the workspace of the rule it replaces.
 pub(crate) fn validate_rule(request: &Value) -> Result<(WorkspaceRule, Option<String>), String> {
     #[derive(Deserialize)]

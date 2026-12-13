@@ -206,44 +206,43 @@ fn schedule_rejects_bad_times_and_writes_two_profiles() {
 }
 
 #[test]
-fn conflict_is_preserved_until_either_resolution() {
+fn external_profile_updates_the_saved_temperature_without_restarting() {
     let (root, fake, mut night) = manager(Some(WARM));
-    night.refresh().unwrap();
     night.manage().unwrap();
     let path = root.path().join("hyprsunset.conf");
     let edited = WARM.replace("2600", "4000");
     fs::write(&path, &edited).unwrap();
     night.refresh().unwrap();
-    assert_eq!(night.state()["conflict"], true);
-    assert!(night.set(TEMPERATURE, "3000").is_err());
+    assert_eq!(night.state()["conflict"], false);
+    assert_eq!(night.state()["saved"]["temperature"], 4000);
+    let saved = fs::read_to_string(root.path().join("saved.toml")).unwrap();
+    assert!(saved.contains("temperature = 4000"));
+    assert_eq!(fake.0.lock().unwrap().restarts, 0);
     assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+}
 
-    // A failed application must keep the conflict visible.
+#[test]
+fn failed_application_keeps_the_previous_saved_profile() {
+    let (root, fake, mut night) = manager(Some(WARM));
+    night.manage().unwrap();
+    let path = root.path().join("hyprsunset.conf");
     fake.0.lock().unwrap().fail_restart = true;
-    assert!(night.resolve("settings").is_err());
-    fake.0.lock().unwrap().fail_restart = false;
-    assert_eq!(fs::read_to_string(&path).unwrap(), edited);
-    assert_eq!(night.state()["conflict"], true);
+    assert!(night.set(TEMPERATURE, "3000").is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), WARM);
     assert!(night.state()["error"].is_string());
-
-    let state = night.resolve("settings").unwrap();
-    assert_eq!(state["conflict"], false);
-    assert_eq!(state["system"]["temperature"], 2600);
-
-    fs::write(&path, &edited).unwrap();
-    let state = night.resolve("system").unwrap();
-    assert_eq!(state["conflict"], false);
-    assert_eq!(state["saved"]["temperature"], 4000);
+    night.refresh().unwrap();
+    assert_eq!(night.state()["saved"]["temperature"], 2600);
 }
 
 #[test]
 fn live_changes_are_not_a_conflict() {
     let (_root, fake, mut night) = manager(Some(WARM));
-    night.refresh().unwrap();
+    night.manage().unwrap();
     fake.0.lock().unwrap().identity = true;
     night.refresh().unwrap();
     let state = night.state();
     assert_eq!(state["enabled"], false);
+    assert_eq!(state["saved"]["enabled"], true);
     assert_eq!(state["conflict"], false);
 }
 

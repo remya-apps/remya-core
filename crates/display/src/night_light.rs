@@ -61,6 +61,7 @@ pub struct NightLight<S> {
     live: Option<Live>,
     write_blocked: Option<String>,
     error: Option<String>,
+    restore_error: Option<String>,
 }
 
 impl<S: Sunset> NightLight<S> {
@@ -74,6 +75,7 @@ impl<S: Sunset> NightLight<S> {
             live: None,
             write_blocked: None,
             error: None,
+            restore_error: None,
         }
     }
 
@@ -89,16 +91,16 @@ impl<S: Sunset> NightLight<S> {
         })
     }
 
-    fn read(&mut self) -> Result<(), String> {
+    fn read(&mut self, adopt: bool) -> Result<(), String> {
         self.write_blocked = None;
         self.system = None;
         self.live = self.read_live().ok();
         let text = match fs::read_to_string(&self.config_path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(format!("{}: {e}", self.config_path.display())),
         };
-        match parse(&text) {
+        match parse(text.as_deref().unwrap_or_default()) {
             Ok(config) => self.system = Some(config),
             Err(message) => {
                 self.write_blocked = Some(message.clone());
@@ -116,12 +118,25 @@ impl<S: Sunset> NightLight<S> {
             }
             Err(e) => return Err(format!("{}: {e}", self.saved_path.display())),
         };
+        if adopt && text.is_some() && self.restore_error.is_none() && self.has_conflict() {
+            let prefs = self.system.as_ref().unwrap().prefs.clone();
+            self.save(&prefs)?;
+            self.saved = Some(prefs);
+        }
         Ok(())
     }
 
     pub fn refresh(&mut self) -> Result<(), String> {
-        let result = self.read();
-        self.error = result.as_ref().err().cloned();
+        self.refresh_snapshot(true)
+    }
+
+    fn refresh_snapshot(&mut self, adopt: bool) -> Result<(), String> {
+        let result = self.read(adopt);
+        self.error = result
+            .as_ref()
+            .err()
+            .cloned()
+            .or_else(|| self.restore_error.clone());
         result
     }
 
@@ -261,19 +276,27 @@ impl<S: Sunset> NightLight<S> {
         if parse(&text).as_ref() != Ok(&config) {
             return Err("Refusing to write a configuration that does not read back".into());
         }
-        let before = fs::read(&self.config_path).ok();
+        let before = match fs::read(&self.config_path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.to_string()),
+        };
         atomic_write(&self.config_path, text.as_bytes())?;
-        if let Err(message) =
-            self.restart_with(identity, previous.as_ref().map(|l| l.gamma.as_str()))
-        {
-            // A failed application must not leave the file agreeing with Settings.
-            match before {
-                Some(bytes) => atomic_write(&self.config_path, &bytes)?,
-                None => fs::remove_file(&self.config_path).map_err(|e| e.to_string())?,
+        let applied = self.restart_with(identity, previous.as_ref().map(|l| l.gamma.as_str()));
+        if let Err(message) = applied.and_then(|()| self.save(&prefs)) {
+            let restored = match before {
+                Some(bytes) => atomic_write(&self.config_path, &bytes),
+                None => fs::remove_file(&self.config_path).map_err(|e| e.to_string()),
+            };
+            if let Err(failure) = restored {
+                let message =
+                    format!("{message}; restoring hyprsunset.conf also failed: {failure}");
+                self.restore_error = Some(message.clone());
+                return Err(message);
             }
             return Err(message);
         }
-        self.save(&prefs)?;
+        self.restore_error = None;
         self.saved = Some(prefs);
         Ok(())
     }
@@ -363,7 +386,7 @@ impl<S: Sunset> NightLight<S> {
 
     pub fn set(&mut self, key: &str, value: &str) -> Result<Value, String> {
         let result = self.apply(key, value).and_then(|()| self.manage());
-        let _ = self.refresh();
+        let _ = self.refresh_snapshot(result.is_ok());
         if let Err(message) = &result
             && !message.starts_with("InvalidArgument:")
         {
@@ -374,7 +397,7 @@ impl<S: Sunset> NightLight<S> {
 
     pub fn resolve(&mut self, source: &str) -> Result<Value, String> {
         let result = (|| {
-            self.refresh()?;
+            self.refresh_snapshot(false)?;
             match source {
                 "system" => {
                     let prefs = self
@@ -382,7 +405,9 @@ impl<S: Sunset> NightLight<S> {
                         .as_ref()
                         .map(|c| c.prefs.clone())
                         .ok_or("The hyprsunset configuration cannot be read")?;
-                    self.save(&prefs)
+                    self.save(&prefs)?;
+                    self.restore_error = None;
+                    Ok(())
                 }
                 "settings" => {
                     let saved = self.saved.clone().ok_or("Nothing is saved yet")?;
@@ -391,7 +416,7 @@ impl<S: Sunset> NightLight<S> {
                 _ => Err(invalid("Unknown resolution")),
             }
         })();
-        let _ = self.refresh();
+        let _ = self.refresh_snapshot(result.is_ok());
         if let Err(message) = &result
             && !message.starts_with("InvalidArgument:")
         {

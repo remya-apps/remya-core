@@ -4,7 +4,6 @@ use super::*;
 impl<B: Backend> Manager<B> {
     /// Writes one profile's preferences, verifies readback and saves them.
     fn change_profile(&mut self, uuid: &str, prefs: Prefs) -> Result<Value, String> {
-        self.guard_preferences()?;
         self.allowed("settings.modify.system", "change saved connections")?;
         let profile = self.profile(uuid)?;
         if profile.read_only {
@@ -13,15 +12,12 @@ impl<B: Backend> Manager<B> {
         let ip_changed = prefs.ip != profile.ip;
         self.backend
             .update(&profile.path, &Change::Prefs(Box::new(prefs.clone())))?;
-        self.refresh()?;
+        self.read_snapshot()?;
         let after = self.profile(uuid)?;
         if Prefs::from(&after) != prefs {
             return Err("NetworkManager readback does not match the requested value".into());
         }
-        let saved = self.saved.as_mut().ok_or("Network configuration missing")?;
-        saved.profiles.insert(uuid.to_owned(), prefs);
-        let copy = saved.clone();
-        self.persist(&copy)?;
+        self.save_system()?;
         if ip_changed {
             self.reapply(uuid)?;
         }
@@ -40,7 +36,7 @@ impl<B: Backend> Manager<B> {
             self.backend
                 .reapply(&device)
                 .map_err(|e| format!("Saved; reconnect to apply it: {e}"))?;
-            self.refresh()?;
+            self.read_snapshot()?;
         }
         Ok(())
     }
@@ -179,7 +175,7 @@ impl<B: Backend> Manager<B> {
     ) -> Result<Value, String> {
         let (uuid, requested): (String, Value) =
             Self::profile_request(value, "Expected uuid and value")?;
-        self.refresh()?;
+        self.guard_preferences()?;
         let profile = self.profile(&uuid)?;
         if !kinds.contains(&profile.kind.as_str()) {
             return Err(invalid("This setting does not apply to this connection"));
@@ -240,7 +236,7 @@ impl<B: Backend> Manager<B> {
             .map(|p| p.uuid.clone())
             .collect();
         self.backend.import(kind, path)?;
-        self.refresh()?;
+        self.read_snapshot()?;
         let added: Vec<Profile> = self
             .snapshot()?
             .profiles
@@ -264,10 +260,7 @@ impl<B: Backend> Manager<B> {
                     .update(&profile.path, &Change::Prefs(Box::new(prefs)))?;
             }
         }
-        // Inventory adoption records the new profiles as they now are.
-        if let Some(saved) = &mut self.saved {
-            saved.profiles.retain(|uuid, _| before.contains(uuid));
-        }
+        // Read back the profiles after disabling automatic connection.
         self.refresh()
     }
 
@@ -402,14 +395,11 @@ impl<B: Backend> Manager<B> {
                     "change connectivity checking",
                 )?;
                 self.backend.set_connectivity_check(enabled)?;
-                self.refresh()?;
-                if self.snapshot()?.connectivity_check_enabled != enabled {
+                self.read_snapshot()?;
+                if self.snapshot()?.connectivity_check_enabled != Some(enabled) {
                     return Err("NetworkManager readback does not match the requested value".into());
                 }
-                let saved = self.saved.as_mut().ok_or("Network configuration missing")?;
-                saved.connectivity_check = enabled;
-                let copy = saved.clone();
-                self.persist(&copy)?;
+                self.save_system()?;
             }
             WIFI_ADAPTER => {
                 self.refresh()?;

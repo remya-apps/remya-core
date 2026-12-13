@@ -158,9 +158,16 @@ impl HostnameManager {
         }
     }
     pub fn refresh(&mut self) -> Result<(), String> {
-        self.observe(read())
+        self.observe(read(), true)
     }
-    fn observe(&mut self, observed: Result<HostnameState, String>) -> Result<(), String> {
+    pub fn refresh_for_resolution(&mut self) -> Result<(), String> {
+        self.observe(read(), false)
+    }
+    fn observe(
+        &mut self,
+        observed: Result<HostnameState, String>,
+        adopt: bool,
+    ) -> Result<(), String> {
         let result = (|| {
             self.observed = Some(observed?);
             let config: Option<Config> = match fs::read_to_string(&self.path) {
@@ -171,16 +178,20 @@ impl HostnameManager {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                 Err(e) => return Err(e.to_string()),
             };
-            let name = if let Some(config) = config {
+            let actual = self.observed.as_ref().unwrap().static_hostname.clone();
+            self.saved = Some(if let Some(config) = config {
                 if config.version != 1 {
                     return Err("Unsupported hostname configuration version".into());
                 }
                 validate_static(&config.static_hostname)?;
                 config.static_hostname
             } else {
-                self.observed.as_ref().unwrap().static_hostname.clone()
-            };
-            self.saved = Some(name);
+                actual.clone()
+            });
+            if adopt && self.conflict() {
+                self.persist(&actual)?;
+                self.saved = Some(actual);
+            }
             Ok(())
         })();
         self.read_error = result.as_ref().err().cloned();
@@ -280,7 +291,7 @@ mod tests {
         fs::write(path, bytes).map_err(|e| e.to_string())
     }
     #[test]
-    fn validates_names_and_retains_failures_and_conflicts() {
+    fn validates_names_and_adopts_managed_static_hostname_changes() {
         for name in [
             "",
             "UPPER",
@@ -299,27 +310,55 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("hostname.toml");
         let mut manager = HostnameManager::new(file.clone(), write);
-        assert!(manager.observe(Err("offline".into())).is_err());
+        assert!(manager.observe(Err("offline".into()), true).is_err());
         assert!(!file.exists());
-        manager.observe(Ok(state("original"))).unwrap();
+        manager.observe(Ok(state("original")), true).unwrap();
         assert!(!file.exists());
         manager.adopt().unwrap();
         assert!(!manager.conflict());
         manager
-            .observe(Ok(HostnameState {
-                static_hostname: "external".into(),
-                hostname: "dynamic-name".into(),
-            }))
+            .observe(
+                Ok(HostnameState {
+                    static_hostname: "external".into(),
+                    hostname: "dynamic-name".into(),
+                }),
+                true,
+            )
             .unwrap();
-        assert!(manager.conflict());
-        let mut restarted = HostnameManager::new(file.clone(), write);
-        restarted.observe(Ok(state("external"))).unwrap();
-        assert!(restarted.conflict());
-        assert_eq!(restarted.saved().unwrap(), "original");
-        assert!(manager.prepare("new").is_err());
-        manager.adopt().unwrap();
+        assert!(!manager.conflict());
         assert_eq!(manager.saved().unwrap(), "external");
-        manager.observe(Ok(state("another"))).unwrap();
+        let saved_file = fs::read_to_string(&file).unwrap();
+        assert!(!saved_file.contains("dynamic-name"));
+        let mut restarted = HostnameManager::new(file.clone(), write);
+        restarted.observe(Ok(state("external")), true).unwrap();
+        assert_eq!(restarted.saved().unwrap(), "external");
+        restarted.observe(Ok(state("another")), false).unwrap();
+        assert!(restarted.conflict());
+        assert_eq!(restarted.saved().unwrap(), "external");
+        assert_eq!(fs::read_to_string(&file).unwrap(), saved_file);
+
+        manager.writer = |_, _| Err("disk full".into());
+        assert_eq!(
+            manager.observe(Ok(state("another")), true).unwrap_err(),
+            "disk full"
+        );
+        assert_eq!(manager.state()["saved_static_hostname"], "external");
+        assert_eq!(manager.state()["error"], "disk full");
+        assert_eq!(fs::read_to_string(&file).unwrap(), saved_file);
+        manager.writer = write;
+        assert!(manager.observe(Err("offline".into()), true).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), saved_file);
+        manager.observe(Ok(state("another")), true).unwrap();
+        assert_eq!(manager.saved().unwrap(), "another");
+        assert!(!manager.conflict());
+    }
+    #[test]
+    fn explicit_rename_failures_keep_the_saved_static_hostname() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("hostname.toml");
+        let mut manager = HostnameManager::new(file.clone(), write);
+        manager.observe(Ok(state("original")), true).unwrap();
+        manager.adopt().unwrap();
         let saved = manager.saved().unwrap();
         manager.finish(&saved, Ok(state(&saved))).unwrap();
         assert!(!manager.conflict());
@@ -328,7 +367,7 @@ mod tests {
                 .finish("new", Err("authorization canceled".into()))
                 .is_err()
         );
-        manager.observe(Ok(state(&saved))).unwrap();
+        manager.observe(Ok(state(&saved)), true).unwrap();
         assert!(
             manager.state()["error"]
                 .as_str()
@@ -343,7 +382,7 @@ mod tests {
         assert_eq!(manager.saved().unwrap(), saved);
         manager.writer = write;
         fs::write(&file, "invalid config").unwrap();
-        assert!(manager.observe(Ok(state("new"))).is_err());
+        assert!(manager.observe(Ok(state("new")), true).is_err());
         assert_eq!(manager.state()["saved_static_hostname"], saved);
         assert_eq!(manager.state()["writable"], false);
     }

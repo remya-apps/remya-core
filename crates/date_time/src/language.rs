@@ -171,6 +171,7 @@ pub struct Language<S> {
     observed: Option<Prefs>,
     pending: Option<Prefs>,
     error: Option<String>,
+    operation_error: Option<String>,
 }
 
 impl<S: System> Language<S> {
@@ -183,29 +184,39 @@ impl<S: System> Language<S> {
             observed: None,
             pending: None,
             error: None,
+            operation_error: None,
         }
     }
 
-    fn read(&mut self) -> Result<(), String> {
+    fn read(&mut self, adopt: bool) -> Result<(), String> {
         self.observed = None;
         self.installed = self.system.installed()?;
         let observed = observe(&self.system.locale()?, &self.installed)?;
-        self.saved = match fs::read_to_string(&self.path) {
+        let managed = match fs::read_to_string(&self.path) {
             Ok(text) => {
                 let prefs: Prefs =
                     toml::from_str(&text).map_err(|e| format!("{}: {e}", self.path.display()))?;
                 Some(validate(&prefs, &self.installed)?)
             }
-            // First use adopts what the system does now and changes nothing.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(observed.clone()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(format!("{}: {e}", self.path.display())),
         };
-        self.observed = Some(observed);
+        let changed = managed.as_ref().is_some_and(|saved| saved != &observed);
+        self.saved = managed.or_else(|| Some(observed.clone()));
+        self.observed = Some(observed.clone());
+        if adopt && changed {
+            self.save(&observed)?;
+            self.saved = Some(observed);
+        }
         Ok(())
     }
 
     pub fn refresh(&mut self) -> Result<(), String> {
-        let result = self.read();
+        self.refresh_snapshot(true)
+    }
+
+    fn refresh_snapshot(&mut self, adopt: bool) -> Result<(), String> {
+        let result = self.read(adopt);
         self.error = result.as_ref().err().cloned();
         result
     }
@@ -255,7 +266,7 @@ impl<S: System> Language<S> {
             "conflicts": self.conflicts(),
             "categories": CATEGORIES,
             "write_blocked": Value::Null,
-            "error": self.error,
+            "error": self.error.as_ref().or(self.operation_error.as_ref()),
         })
     }
 
@@ -309,11 +320,13 @@ impl<S: System> Language<S> {
     /// `system` adopts the system values and returns None; `settings` returns the
     /// assignments that restore the saved values.
     pub fn resolve(&mut self, source: &str) -> Result<Option<Vec<String>>, String> {
-        self.refresh()?;
+        self.refresh_snapshot(false)?;
         match source {
             "system" => {
                 let observed = self.observed.clone().ok_or("Nothing was read")?;
-                self.save(&observed)?;
+                let written = self.save(&observed);
+                self.operation_error = written.as_ref().err().cloned();
+                written?;
                 self.saved = Some(observed);
                 Ok(None)
             }
@@ -340,12 +353,9 @@ impl<S: System> Language<S> {
             self.saved = Some(observed);
             Ok(())
         })();
-        let _ = self.refresh();
-        if let Err(message) = &result
-            && !message.starts_with("InvalidArgument:")
-        {
-            self.error = Some(message.clone());
-        }
+        // A failed explicit write is not evidence for a successful adoption.
+        self.error = self.read(result.is_ok()).err();
+        self.operation_error = result.as_ref().err().cloned();
         result.map(|_| self.state())
     }
 }

@@ -44,8 +44,8 @@ The turn-off percentage must be higher than the turn-on percentage. **Never**
 keeps an automatically enabled saver active across battery percentages. When
 automatic activation is disabled or external power becomes ineligible, the
 previous profile is still restored. The turn-off control is shown for
-percentage-based activation. These managed changes are distinguished from
-external configuration conflicts.
+percentage-based activation. Temporary automatic profiles and active profile holds do not replace the saved
+profile. Managed refreshes adopt verified external profile and idle timeout changes.
 
 Optional dimming affects built-in kernel backlights only, reducing the entry
 brightness to 70 percent, with a minimum of 1 percent. Exit restores only a

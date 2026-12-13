@@ -121,6 +121,8 @@ fn failures_stay_visible_and_keep_the_saved_values() {
     assert_eq!(error, "Not authorized");
     assert_eq!(language.state()["error"], "Not authorized");
     assert_eq!(language.state()["options"][DISPLAY], "en_US.UTF-8");
+    language.refresh().unwrap();
+    assert_eq!(language.state()["error"], "Not authorized");
     // localed accepting the call but reporting something else is a failure.
     language.plan(DISPLAY, "\"de_DE.UTF-8\"").unwrap();
     assert!(language.finish(Ok(())).unwrap_err().contains("readback"));
@@ -129,9 +131,8 @@ fn failures_stay_visible_and_keep_the_saved_values() {
 }
 
 #[test]
-fn conflicts_block_writes_until_resolved_either_way() {
-    let (_, fake, mut language) = setup(&["LANG=en_US.UTF-8"]);
-    language.refresh().unwrap();
+fn managed_refresh_adopts_valid_language_and_formats() {
+    let (dir, fake, mut language) = setup(&["LANG=en_US.UTF-8", "LC_CTYPE=C"]);
     language.manage().unwrap();
     localed(
         &fake,
@@ -139,15 +140,29 @@ fn conflicts_block_writes_until_resolved_either_way() {
     );
     language.refresh().unwrap();
     let state = language.state();
-    assert_eq!(state["conflicts"], json!([DISPLAY, FORMAT]));
-    assert_eq!(state["system"][DISPLAY], "de_DE.UTF-8");
-    assert_eq!(state["saved"][DISPLAY], "en_US.UTF-8");
-    assert!(
-        language
-            .plan(FORMAT, "\"\"")
-            .unwrap_err()
-            .contains("conflict")
+    assert_eq!(state["conflicts"], json!([]));
+    assert_eq!(state["saved"][DISPLAY], "de_DE.UTF-8");
+    assert_eq!(state["saved_formats"]["LC_TIME"], "zh_CN.UTF-8");
+    assert_eq!(state["saved_formats"]["LC_NUMERIC"], "");
+    assert_eq!(
+        *fake.0.lock().unwrap(),
+        ["LC_CTYPE=C", "LANG=de_DE.UTF-8", "LC_TIME=zh_CN.UTF-8"]
     );
+    let path = dir.path().join("language.toml");
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("de_DE.UTF-8"));
+    assert!(saved.contains("zh_CN.UTF-8"));
+    localed(&fake, &["LC_TIME=unavailable".into()]);
+    assert!(language.refresh().is_err());
+    assert_eq!(language.state()["saved_formats"]["LC_TIME"], "zh_CN.UTF-8");
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+}
+
+#[test]
+fn explicit_resolve_can_restore_the_snapshot_before_refresh_adopts_a_change() {
+    let (_, fake, mut language) = setup(&["LANG=en_US.UTF-8"]);
+    language.manage().unwrap();
+    localed(&fake, &["LANG=de_DE.UTF-8".into()]);
     let values = language.resolve("settings").unwrap().unwrap();
     assert_eq!(values[0], "LANG=en_US.UTF-8");
     assert_eq!(values[1], "LC_TIME=en_US.UTF-8");
@@ -160,6 +175,28 @@ fn conflicts_block_writes_until_resolved_either_way() {
     assert_eq!(language.state()["saved"][DISPLAY], "de_DE.UTF-8");
     assert_eq!(language.state()["conflict"], false);
     assert!(language.resolve("other").is_err());
+}
+
+#[test]
+fn failed_adoption_keeps_the_previous_saved_locale_and_retries() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (dir, fake, mut language) = setup(&["LANG=en_US.UTF-8"]);
+    language.manage().unwrap();
+    let path = dir.path().join("language.toml");
+    let saved = fs::read(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+    localed(&fake, &["LANG=de_DE.UTF-8".into()]);
+
+    assert!(language.refresh().unwrap_err().contains("read-only"));
+    assert_eq!(language.state()["saved"][DISPLAY], "en_US.UTF-8");
+    assert_eq!(language.state()["system"][DISPLAY], "de_DE.UTF-8");
+    assert_eq!(fs::read(&path).unwrap(), saved);
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    language.refresh().unwrap();
+    assert_eq!(language.state()["saved"][DISPLAY], "de_DE.UTF-8");
+    assert_eq!(language.state()["error"], Value::Null);
 }
 
 #[test]

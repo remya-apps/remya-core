@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 import gi
 
@@ -54,6 +55,7 @@ XML = f'''<node>
 <interface name="top.remya.smoke.Control">
   <method name="Calls"><arg type="s" direction="out"/></method>
   <method name="ExternalMetered"><arg type="s"/><arg type="i"/></method>
+  <method name="ExternalConnectivityCheck"><arg type="b"/></method>
   <method name="Quit"/></interface>
 </node>'''
 PERSONAL = 0x100
@@ -212,6 +214,9 @@ class Stub:
                 if profile['connection']['uuid'].get_string() == values[0]:
                     profile['connection']['metered'] = v('i', values[1])
             self.changed()
+        elif name == 'ExternalConnectivityCheck':
+            self.props['ConnectivityCheckEnabled'] = values[0]
+            self.changed()
         elif name == 'Quit':
             invocation.return_value(None)
             self.bus.flush_sync()
@@ -304,7 +309,7 @@ def wait(predicate, what):
     raise AssertionError(f'{what}: {json.dumps(state)[:600]}')
 
 
-def checks():
+def checks(config):
     state = wait(lambda s: s['available'], 'stub should be readable')
     assert state['initialized'] and state['writable'] and not state['conflict']
     assert sorted(d['interface'] for d in state['devices']) == ['eth0', 'wlan0', 'wlan1']
@@ -325,7 +330,7 @@ def checks():
 
     # Unavailable and malformed requests are rejected without simulating success.
     assert 'InvalidArgument' in call('Set', 'known-networks.mac', 'stable', ok=False)
-    assert 'InvalidArgument' in call('Set', 'ip-dns.dns', '1.1.1.1', ok=False)
+    assert 'InvalidArgument' in call('Set', 'ethernet.dns', '1.1.1.1', ok=False)
     assert 'Unavailable' in call('Set', 'wifi.connect', '{"ssid":"Corp","password":"long-enough"}', ok=False)
     assert 'Unavailable' in call('Set', 'wifi.connect', '{"ssid":"Old","password":"long-enough"}', ok=False)
     assert 'InvalidArgument' in call('Set', 'wifi.connect', '{"ssid":"Cafe","password":"short"}', ok=False)
@@ -398,16 +403,19 @@ def checks():
     call('Set', 'known-networks.change-password', f'{{"uuid":"{uuid}","value":"another-password"}}')
     assert 'psk-flags 0' in control('Calls')
 
-    # Conflict resolution in both directions.
+    # External stable preferences update the saved snapshot without host writes.
+    before = control('Calls')
     control('ExternalMetered', uuid, '2')
-    state = wait(lambda s: s['conflict'], 'external change should conflict')
-    assert state['conflicts'][0]['saved']['metered'] == 'yes' and state['conflicts'][0]['system']['metered'] == 'no'
-    assert 'Conflict' in call('Set', 'known-networks.autoconnect', f'{{"uuid":"{uuid}","value":false}}', ok=False)
-    assert not call('Resolve', 'network', 'settings')['conflict']
-    control('ExternalMetered', uuid, '0')
-    wait(lambda s: s['conflict'], 'second change should conflict')
-    assert not call('Resolve', 'network', 'system')['conflict']
-    assert next(p for p in call('Get', 'network')['profiles'] if p['uuid'] == uuid)['metered'] == 'automatic'
+    control('ExternalConnectivityCheck', 'false')
+    state = call('Get', 'network')
+    assert next(p for p in state['profiles'] if p['uuid'] == uuid)['metered'] == 'no'
+    assert state['connectivity_check_enabled'] is False
+    assert not state['conflict'] and state['conflicts'] == []
+    saved = tomllib.loads(config.read_text())
+    assert saved['profiles'][uuid]['metered'] == 'no'
+    assert saved['connectivity_check'] is False
+    assert control('Calls') == before
+    call('Set', 'known-networks.autoconnect', f'{{"uuid":"{uuid}","value":false}}')
 
     call('Set', 'known-networks.forget', uuid)
     assert not any(p['uuid'] == uuid for p in call('Get', 'network')['profiles'])
@@ -435,7 +443,7 @@ def session(binary, root):
          _smoke.managed_process(['dbus-monitor', '--session'], timeout=5, stdout=log, stderr=subprocess.DEVNULL), \
          _smoke.managed_process([binary, '--debug-root', root]) as service:
         _smoke.wait_service_ready(process=service)
-        checks()
+        checks(Path(root) / 'config/system/network.toml')
     # Requests necessarily carry passwords, but nothing the service emits may.
     text = (Path(root) / 'signals.log').read_text()
     messages = re.split(r'\n(?=(?:signal|method call|method return|error) )', text)

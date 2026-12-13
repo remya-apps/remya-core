@@ -1,6 +1,8 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 
+mod reconciliation;
+
 /// A compositor whose options and binds follow `eval` and a reload of `input.lua`.
 #[derive(Default)]
 struct World {
@@ -213,30 +215,6 @@ fn first_use_adopts_live_values_without_writing_hyprland_files() {
 }
 
 #[test]
-fn options_added_after_first_use_adopt_the_live_value() {
-    let mut s = setup();
-    s.input.refresh().unwrap();
-    s.input.manage().unwrap();
-    let path = s._dir.path().join("input.toml");
-    let mut saved: Saved = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    saved.options.remove("mouse.pointer-speed");
-    saved
-        .options
-        .insert("mouse.natural-scroll".into(), json!(true));
-    fs::write(&path, toml::to_string(&saved).unwrap()).unwrap();
-    s.input.refresh().unwrap();
-    let state = s.input.state();
-    assert_eq!(state["saved"]["mouse.pointer-speed"], json!(0.1));
-    // Existing saved values keep their conflict.
-    assert_eq!(state["conflicts"], json!(["mouse.natural-scroll"]));
-    assert!(
-        fs::read_to_string(&path)
-            .unwrap()
-            .contains("mouse.pointer-speed")
-    );
-}
-
-#[test]
 fn option_changes_apply_live_persist_and_survive_reload() {
     let mut s = setup();
     s.input.set("mouse.pointer-speed", "0.5").unwrap();
@@ -339,39 +317,6 @@ fn invalid_and_rejected_values_change_nothing() {
         s.input.saved.as_ref().unwrap().options["mouse.pointer-speed"],
         json!(0.1)
     );
-}
-
-#[test]
-fn conflicts_block_writes_until_resolved_either_way() {
-    let mut s = setup();
-    s.input.refresh().unwrap();
-    s.input.manage().unwrap();
-    s.world
-        .0
-        .lock()
-        .unwrap()
-        .options
-        .insert("input:sensitivity", json!(-0.4));
-    s.input.refresh().unwrap();
-    assert_eq!(s.input.state()["conflicts"], json!(["mouse.pointer-speed"]));
-    assert!(s.input.set("mouse.natural-scroll", "true").is_err());
-    let state = s.input.resolve("settings").unwrap();
-    assert_eq!(state["system"]["mouse.pointer-speed"], json!(0.1));
-    s.world
-        .0
-        .lock()
-        .unwrap()
-        .options
-        .insert("input:sensitivity", json!(-0.4));
-    let state = s.input.resolve("system").unwrap();
-    assert_eq!(state["options"]["mouse.pointer-speed"], json!(-0.4));
-    assert_eq!(state["conflict"], false);
-    // The adopted value also replaces the one in Settings' own file, so a reload keeps it.
-    let file = fs::read_to_string(s.hypr.join("remya-settings/input.lua")).unwrap();
-    assert!(file.contains("sensitivity = -0.4"), "{file}");
-    s.world.0.lock().unwrap().reload();
-    s.input.refresh().unwrap();
-    assert_eq!(s.input.state()["conflict"], false);
 }
 
 #[test]
@@ -637,7 +582,7 @@ fn workspace_rules_are_validated_written_reloaded_and_reconciled() {
             .contains("workspace = \"2\"")
     );
 
-    // A hand change in Settings' own file is a conflict until one side is chosen.
+    // A file change is a conflict until a reload verifies what is live.
     let text = fs::read_to_string(&owned).unwrap();
     fs::write(&owned, text.replace("\"Web\"", "\"Mail\"")).unwrap();
     desk.refresh().unwrap();
@@ -653,8 +598,13 @@ fn workspace_rules_are_validated_written_reloaded_and_reconciled() {
             .replace("\"Web\"", "\"Mail\""),
     )
     .unwrap();
-    let state = desk.resolve("system").unwrap();
+    let changed = fs::read(&owned).unwrap();
+    world.request(&["reload"]).unwrap();
+    desk.refresh().unwrap();
+    let state = desk.state();
     assert_eq!(state["rules"][0]["default_name"], "Mail");
+    assert_eq!(state["conflict"], false);
+    assert_eq!(fs::read(&owned).unwrap(), changed);
 
     let state = desk
         .set(RULE_REMOVE, &json!({"workspace": "name:chat"}).to_string())

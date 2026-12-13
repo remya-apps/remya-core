@@ -27,17 +27,22 @@ pub struct HardwareDetails {
 
 /// One entry of `hyprctl monitors all -j`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Monitor {
     pub id: i64,
     pub name: String,
     pub description: String,
+    #[serde(default)]
     pub make: String,
+    #[serde(default)]
     pub model: String,
+    #[serde(default)]
     pub serial: String,
     pub width: i64,
     pub height: i64,
+    #[serde(default)]
     pub physical_width: i64,
+    #[serde(default)]
     pub physical_height: i64,
     pub refresh_rate: f64,
     pub x: i64,
@@ -55,6 +60,7 @@ pub struct Monitor {
     pub sdr_saturation: f64,
     pub sdr_min_luminance: f64,
     pub sdr_max_luminance: f64,
+    #[serde(default)]
     pub hardware_details: HardwareDetails,
 }
 
