@@ -7,10 +7,11 @@ use std::path::Path;
 use rustix::fs::OFlags;
 use serde_json::{Value, json};
 
-use crate::image_worker::{supported, thumbnail};
+use crate::image_worker::{SVG_MAX_BYTES, supported, thumbnail};
 use crate::path::{checked_file, version};
 
 const PREFIX: usize = 8192;
+const SVG_MIME: &str = "image/svg+xml";
 
 /// Limits and selection for a single file or directory preview.
 pub struct PreviewOptions<'a> {
@@ -132,14 +133,31 @@ pub fn read(
         .take(PREFIX as u64)
         .read_to_end(&mut prefix)
         .map_err(|e| e.to_string())?;
-    if supported(image::guess_format(&prefix).ok()) && meta.len() <= image_limit {
-        if let Some(image) = thumbnail(&mut file).map_err(|e| e.to_string())? {
-            result["kind"] = "image".into();
-            result["width"] = image.width.into();
-            result["height"] = image.height.into();
-            result["imageBase64"] = image.png_base64.into();
+    let raster = supported(image::guess_format(&prefix).ok());
+    let svg = !raster
+        && (mime == SVG_MIME
+            || path
+                .extension()
+                .is_some_and(|ext| ext.as_encoded_bytes().eq_ignore_ascii_case(b"svg"))
+            || gio::content_type_guess(None::<&Path>, Some(prefix.as_slice())).0 == SVG_MIME);
+    if raster || svg {
+        if svg {
+            result["mime"] = SVG_MIME.into();
+        }
+        let limit = if svg {
+            image_limit.min(SVG_MAX_BYTES)
         } else {
-            result["note"] = "Image preview unavailable within decoder limits.".into();
+            image_limit
+        };
+        if meta.len() <= limit {
+            if let Some(image) = thumbnail(&mut file).map_err(|e| e.to_string())? {
+                result["kind"] = "image".into();
+                result["width"] = image.width.into();
+                result["height"] = image.height.into();
+                result["imageBase64"] = image.png_base64.into();
+            } else {
+                result["note"] = "Image preview unavailable within decoder limits.".into();
+            }
         }
     } else if meta.len() <= text_limit && !prefix.contains(&0) {
         let selected = options.line.filter(|n| *n > 0);
@@ -234,6 +252,25 @@ mod tests {
             .unwrap()["kind"],
             "metadata"
         );
+    }
+
+    #[test]
+    fn oversized_svg_never_falls_back_to_source_text() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("sample.SVG");
+        fs::write(&path, r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).unwrap();
+        let preview = read(
+            &path,
+            &PreviewOptions {
+                image_max_bytes: 1,
+                ..Default::default()
+            },
+            |_| true,
+        )
+        .unwrap();
+        assert_eq!(preview["kind"], "metadata");
+        assert_eq!(preview["mime"], SVG_MIME);
+        assert!(preview.get("text").is_none());
     }
 
     #[test]
