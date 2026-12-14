@@ -9,9 +9,9 @@ makedepends=(
   'git'
   'ninja'
   'python'
-  'rust'
+  'rustup'
 )
-provides=('remya-core')
+provides=("remya-core=${pkgver}")
 conflicts=('remya-core' 'remya-core-bin')
 options+=('!lto')
 source=("git+${url}.git")

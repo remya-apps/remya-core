@@ -6,19 +6,35 @@ arch=('x86_64')
 url="https://github.com/remya-apps/remya-core"
 license=('LicenseRef-PolyForm-Noncommercial-1.0.0')
 depends=(
-  'networkmanager'
-  'bluez'
+  'glib2'
+  'libpipewire'
+  'libxkbcommon'
+  'systemd-libs'
+  'xdg-utils'
   'libpulse'
-  'ddcutil'
   'pipewire'
-  'gstreamer'
-  'gst-plugins-base-libs'
   'polkit'
   'pacman-contrib'
   'sqlite'
   'fontconfig'
   'glibc'
   'gcc-libs'
+)
+optdepends=(
+  'networkmanager: network settings'
+  'bluez: Bluetooth settings'
+  'ddcutil: external monitor brightness'
+  'cups: printer and queue management'
+  'libfido2: security key management'
+  'libsecret: Google and AI credential storage through secret-tool'
+  'desktop-file-utils: refresh AppImage desktop entries'
+  'fish: validate persistent appearance settings'
+  'lua: validate Hyprland Lua settings'
+  'hyprland: compositor settings and window control'
+  'hypridle: idle timeouts'
+  'hyprsunset: night light'
+  'hyprpaper: image wallpapers'
+  'mpvpaper: video wallpapers'
 )
 options=('!strip')
 install=remya-core.install
