@@ -1,4 +1,4 @@
-"""Synthesize both showcase soundtracks and the music-only phone edit."""
+"""Synthesize the instrumental and ringtone with NumPy, SciPy and FFmpeg."""
 
 import subprocess
 import wave
@@ -7,8 +7,6 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from scipy.signal import butter, sosfilt
-
-from cues import hits, reddit_beats
 
 RATE = 48000
 BEAT = 25 / 60  # 144 BPM, 25 video frames per beat
@@ -29,8 +27,6 @@ MELODY = [
     [3, 2, 1],
 ]
 OFFSETS = [[0, 0.75, 2.5], [0.5, 1.5, 2], [0, 1, 2.5], [0.5, 1.5, 3]]
-REDDIT_TRANSITIONS = [4, 14, 22, 32, 39, 54, 65, 83, 104, 114, 118, 127, 139, 150]
-V7_TRANSITIONS = [4, 14, 22, 32, 39, 45, 57, 68, 86, 107, 117, 121, 125, 135, 146, 154]
 
 
 def seconds(duration):
@@ -129,25 +125,6 @@ class Track:
             if not rest:
                 self.drums(start, bar)
 
-    def effects(self, reddit):
-        t = seconds(0.43)
-        for beat in REDDIT_TRANSITIONS if reddit else V7_TRANSITIONS:
-            start = beat * BEAT
-            self.add(
-                start - 0.275,
-                self.noise(t, 1300) * np.exp(-(((t - 0.216) / 0.093) ** 2)) * 0.019,
-                -0.25,
-            )
-            self.note(start, 81, 0.36, 0.064)
-        t = seconds(0.065)
-        for j, cue in enumerate(reddit_beats if reddit else hits):
-            click = (self.noise(t, 1700) * 0.11 + np.sin(t * 4350) * 0.104) * np.exp(
-                -t * 85
-            )
-            if not reddit and j and cue - hits[j - 1] <= 5:
-                click *= 0.80
-            self.add(cue * BEAT if reddit else cue / 60, click)
-
     def save(self, path):
         fade = np.minimum((self.duration - seconds(self.duration)) / 1.12, 1)
         mix = np.tanh(self.samples * fade[:, None] * 1.68) * 0.9
@@ -157,46 +134,26 @@ class Track:
             output.writeframes((mix * 32767).astype("<i2").tobytes())
 
 
-def render(directory):
-    for name, bars in [("reddit", 39), ("v7", 40), ("music", 40), ("ringtone", 17)]:
-        track = Track(bars)
-        track.score(bars)
-        if name in ("reddit", "v7"):
-            track.effects(name == "reddit")
-        track.save(directory / f"{name}.wav")
-
-
-def encode(directory):
-    for name, extension, rate in [
-        ("reddit", "m4a", 224),
-        ("v7", "m4a", 256),
-        ("music", "mp3", 256),
-        ("ringtone", "mp3", 256),
-        ("ringtone", "m4r", 256),
-    ]:
-        options = (
-            ["-c:a", "libmp3lame"]
-            if extension == "mp3"
-            else ["-c:a", "aac", "-f", "ipod", "-movflags", "+faststart"]
-        )
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-v",
-                "error",
-                "-y",
-                "-i",
-                str(directory / f"{name}.wav"),
-                *options,
-                "-b:a",
-                f"{rate}k",
-                f"{name}.{extension}",
-            ],
-            check=True,
-        )
-
-
 if __name__ == "__main__":
     with TemporaryDirectory() as temp:
-        render(Path(temp))
-        encode(Path(temp))
+        for name, bars in [("music", 40), ("ringtone", 17)]:
+            track = Track(bars)
+            track.score(bars)
+            source = Path(temp) / f"{name}.wav"
+            track.save(source)
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-y",
+                    "-i",
+                    source,
+                    "-c:a",
+                    "libmp3lame",
+                    "-b:a",
+                    "256k",
+                    f"{name}.mp3",
+                ],
+                check=True,
+            )
