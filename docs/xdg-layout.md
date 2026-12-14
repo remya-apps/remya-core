@@ -69,8 +69,9 @@ XDG variables to isolate discovery during tests.
 
 Registration ids/configs are validated before any path is constructed. Missing
 keys use registered defaults; reads and discovery never create settings files.
-Removed apps leave their preference files untouched and become unavailable after
-rescan. See [app preferences](app-preferences.md#application-owned-preferences).
+Added, changed and removed registrations apply to the next application request
+without `Reload` or a Core restart. Removed apps leave their preference files
+untouched and become unavailable. See [app preferences](app-preferences.md#application-owned-preferences).
 
 ## Managed on demand
 

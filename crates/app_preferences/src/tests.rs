@@ -197,7 +197,6 @@ fn unknown_apps_rescan_and_uninstalled_apps_leave_files_alone() {
     assert_eq!(store.get("remya-new.enabled").unwrap()["value"], true);
     store.set("remya-bar.enabled", "false", None).unwrap();
     fs::remove_file(store.data[0].join("remya/apps/remya-bar.json")).unwrap();
-    store.rescan();
     assert!(
         store
             .get("remya-bar.enabled")
@@ -323,4 +322,45 @@ fn rescan_skips_recompilation_until_registrations_change() {
     register(&store.data[0], "remya-bar", &updated);
     store.rescan();
     assert_eq!(store.entries[0]["title"], "Updated Bar");
+}
+
+#[test]
+fn upgraded_registration_applies_on_next_access() {
+    let (_temp, mut store) = fixture();
+    let old = store.get("remya-bar.layout").unwrap();
+
+    let mut updated = registration();
+    updated["title"] = json!("Updated Bar");
+    let layout = &mut updated["settings"]["layout"];
+    layout["default"] = json!({"size":2,"ruler":true});
+    layout["schema"]["properties"]["ruler"] = json!({"type":"boolean"});
+    layout["schema"]["required"] = json!(["size", "ruler"]);
+    register(&store.data[0], "remya-bar", &updated);
+
+    let new = store.get("remya-bar.layout").unwrap();
+    assert_eq!(new["value"], json!({"size":2,"ruler":true}));
+    assert_ne!(new["revision"], old["revision"]);
+    assert!(
+        store
+            .set("remya-bar.layout", r#"{"size":3}"#, None)
+            .unwrap_err()
+            .starts_with("InvalidArgument:")
+    );
+}
+
+#[test]
+fn listing_and_search_follow_registration_changes() {
+    let (_temp, mut store) = fixture();
+    let mut updated = registration();
+    updated["title"] = json!("Updated Bar");
+    register(&store.data[0], "remya-bar", &updated);
+    assert_eq!(store.list()[0]["title"], "Updated Bar");
+
+    updated["pages"][0]["keywords"] = json!(["capsule"]);
+    register(&store.data[0], "remya-bar", &updated);
+    assert_eq!(store.search("capsule")[0]["page"], "layout");
+
+    updated["settings"]["enabled"]["title"] = json!("Turned on");
+    register(&store.data[0], "remya-bar", &updated);
+    assert!(store.controls().iter().any(|c| c["title"] == "Turned on"));
 }

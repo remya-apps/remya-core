@@ -231,7 +231,8 @@ impl Store {
         (registrations, fingerprint)
     }
 
-    pub fn rescan(&mut self) {
+    /// Runs on every access; only a changed path, length or mtime reloads registrations.
+    fn rescan(&mut self) {
         let (registrations, fingerprint) = self.collect_registrations();
         if self.scanned && fingerprint == self.fingerprint {
             return;
@@ -264,9 +265,7 @@ impl Store {
     }
 
     fn app(&mut self, id: &str) -> Result<&App, String> {
-        if !self.apps.contains_key(id) {
-            self.rescan();
-        }
+        self.rescan();
         self.apps.get(id).ok_or_else(|| {
             unavailable(format!(
                 "Application {id} is not registered; inspect List apps for errors"
@@ -274,11 +273,13 @@ impl Store {
         })
     }
 
-    pub fn list(&self) -> Value {
+    pub fn list(&mut self) -> Value {
+        self.rescan();
         json!(self.entries)
     }
 
-    pub fn controls(&self) -> Vec<Value> {
+    pub fn controls(&mut self) -> Vec<Value> {
+        self.rescan();
         self.apps
             .values()
             .flat_map(|app| {
@@ -293,7 +294,8 @@ impl Store {
             .collect()
     }
 
-    pub fn search(&self, query: &str) -> Vec<Value> {
+    pub fn search(&mut self, query: &str) -> Vec<Value> {
+        self.rescan();
         let query = query.to_lowercase();
         let terms = query.split_whitespace().collect::<Vec<_>>();
         let mut found = Vec::new();

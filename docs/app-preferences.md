@@ -117,6 +117,13 @@ are rejected after the first accepted registration (XDG order, sorted filenames
 within a root). A mismatched/duplicate registration id is rejected rather than
 claiming another filename's namespace. Errors remain visible in List apps.
 
+Core checks registration paths, sizes and modification times on every `Get`,
+`Set`, `Replace`, `OpenApp`, `List` and `Search` that involves applications, and
+reloads all registrations when any of them changed. An installed upgrade therefore
+applies its new defaults and schemas to the next request, without `Reload` or a
+Core restart. Core does not watch or poll the files and emits no `Changed` signal
+for them. Install the registration before starting the upgraded application.
+
 Schemas are meta-validated against draft 2020-12, compiled once per registration
 load, and checked against their defaults. `$schema`, when provided, must identify
 2020-12. The `jsonschema` crate has default features disabled: registration loading

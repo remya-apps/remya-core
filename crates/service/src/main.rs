@@ -280,7 +280,6 @@ fn run() -> Result<(), String> {
     let (google_changed, google_changes) = std::sync::mpsc::channel();
     let (avatar_changed, avatar_changes) = std::sync::mpsc::sync_channel(1);
     let requests = initial.requests.clone();
-    let apps = requests.apps.clone();
     let shared = requests.shared.clone();
     let appimages = initial.appimages.clone();
     let storage = initial.storage.clone();
@@ -347,19 +346,12 @@ fn run() -> Result<(), String> {
             let quit = quit.clone();
             let method = method.to_owned();
             glib::MainContext::default().spawn_local(async move {
-                let apps = requests.apps.clone();
                 if method != "Reload" {
                     let worker = state.clone();
                     let work_method = method.clone();
                     let work_args = args.clone();
                     if let Some(result) = gio::spawn_blocking(move || {
-                        let result = requests.execute(&worker, &work_method, &work_args);
-                        if work_method == "Get"
-                            && work_args.first().is_some_and(|a| a == "configuration")
-                        {
-                            requests.apps.lock().unwrap().rescan();
-                        }
-                        result
+                        requests.execute(&worker, &work_method, &work_args)
                     })
                     .await
                     .expect("independent request worker panicked")
@@ -399,9 +391,6 @@ fn run() -> Result<(), String> {
                 let work_method = method.clone();
                 let work_args = args.clone();
                 let (result, signals) = gio::spawn_blocking(move || {
-                    if work_method == "Reload" {
-                        apps.lock().unwrap().rescan();
-                    }
                     let mut state = worker.lock().unwrap();
                     let restoring_theme =
                         work_method == "Set" && work_args[0] == shared_tables::BACKUP_RESTORE;
@@ -533,7 +522,6 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     {
-        apps.lock().unwrap().rescan();
         let mut state = state.lock().unwrap();
         state.ensure_idle();
         state.refresh();
@@ -566,11 +554,9 @@ fn run() -> Result<(), String> {
     let (refresh_tx, refresh_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let refresh_state = state.clone();
     let refresh_bus = bus.clone();
-    let refresh_apps = apps.clone();
     let refresh_shared = shared.clone();
     std::thread::spawn(move || {
         while refresh_rx.recv().is_ok() {
-            refresh_apps.lock().unwrap().rescan();
             for file in refresh_shared.iter() {
                 let mut file = file.lock().unwrap();
                 let error = file.error.clone();

@@ -38,7 +38,8 @@ nested nulls), integers outside TOML range and other non-TOML values return
 A stored value that fails its current schema makes only that key fail Get. A
 malformed TOML file blocks all reads and writes to that file and is left intact.
 Uninstalled or invalid registrations return `Unavailable`; their settings remain
-on disk. Registrations refresh every 30 seconds and on unknown app prefixes.
+on disk. Every application request picks up changed registrations first, so an
+upgrade needs neither `Reload` nor a Core restart.
 
 `List` includes `apps: [{id, app, title, icon, pages, error?}]` on every page,
 including rejected files. Invalid metadata may be null and pages empty. Valid app
