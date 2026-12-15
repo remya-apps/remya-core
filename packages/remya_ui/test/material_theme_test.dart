@@ -369,4 +369,24 @@ void main() {
     final icon = tester.widget<RichText>(find.byType(RichText)).text.style!;
     expect(icon.fontFamily, 'MaterialIcons');
   });
+
+  testWidgets('disabled menu items draw no container', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: const RemyaTheme().theme(.dark),
+        home: const Scaffold(
+          body: MenuItemButton(onPressed: null, child: Text('Disabled')),
+        ),
+      ),
+    );
+    final fill = tester
+        .widget<Material>(
+          find.descendant(
+            of: find.byType(MenuItemButton),
+            matching: find.byType(Material),
+          ),
+        )
+        .color;
+    expect(fill?.a ?? 0, 0);
+  });
 }

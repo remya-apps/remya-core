@@ -95,8 +95,12 @@ class RemyaTheme {
           padding: const WidgetStatePropertyAll(
             EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           ),
+          // Menu items draw no container, even disabled; null would fall
+          // through to the expressive TextButton's disabled fill.
           backgroundColor: .resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) return null;
+            if (states.contains(WidgetState.disabled)) {
+              return Colors.transparent;
+            }
             if (states.contains(WidgetState.selected)) {
               return colors.secondaryContainer;
             }
