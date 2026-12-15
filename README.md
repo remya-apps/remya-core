@@ -1,6 +1,6 @@
 # Remya Core
 
-Shared backend for the Remya applications on Hyprland/Linux: [Bar](https://github.com/remyhuang03/remya-bar), [Launcher](https://github.com/remyhuang03/remya-launcher), [Screen Capture](https://github.com/remyhuang03/remya-screen-capture) and [Settings](https://github.com/remyhuang03/remya-settings). Each application depends only on Remya Core, so any one of them can be installed on its own.
+Shared backend for the Remya applications on Hyprland/Linux: [Bar](https://github.com/remya-apps/remya-bar), [Launcher](https://github.com/remya-apps/remya-launcher), [Screen Capture](https://github.com/remya-apps/remya-screen-capture) and [Settings](https://github.com/remya-apps/remya-settings). Each application depends only on Remya Core, so any one of them can be installed on its own.
 
 > [!CAUTION]
 > This is a beta release. Interfaces can change between releases.
@@ -11,7 +11,7 @@ Shared backend for the Remya applications on Hyprland/Linux: [Bar](https://githu
 - `remya`: a CLI with full parity to the D-Bus API.
 - `remya-core-update`: the root updater that runs one fixed `pacman -Syu` through pkexec.
 - `packages/remya_client`: the pure-Dart client.
-- `packages/remya_ui`: the shared Flutter theme and settings UI components.
+- `packages/remya_ui`: shared Flutter themes, settings controls and file previews.
 - [`packages/remya_file_icons`](packages/remya_file_icons) provides Material Icon Theme artwork, file matching and theme-aware Flutter tiles.
 
 ## Settings tiers
@@ -22,7 +22,9 @@ Shared backend for the Remya applications on Hyprland/Linux: [Bar](https://githu
 | Shared | theme, fonts, time and date formats, accent, AI providers | `$XDG_CONFIG_HOME/remya/shared/`             |
 | App    | each app's registration in `remya/apps/<id>.json`         | `$XDG_CONFIG_HOME/remya/<app>/settings.toml` |
 
-A system feature becomes managed after an explicit Manage call (including when its page opens in Settings), a successful Set, or a successful Resolve. Installing Bar alone takes over nothing. See [XDG layout](docs/xdg-layout.md), [public API](docs/public-api.md) and [app preferences](docs/app-preferences.md).
+A system feature becomes managed after an explicit Manage call (including when its page opens in Settings), a successful Set, or a successful Resolve. Installing Bar alone leaves system settings unmanaged.
+
+When a managed preference changes outside Remya, Core updates its saved copy on refresh if it can verify the new value. This does not write back to the system. Core preserves pending confirmations and failed writes. See [XDG layout](docs/xdg-layout.md), [public API](docs/public-api.md) and [app preferences](docs/app-preferences.md).
 
 ## Installation
 
@@ -49,7 +51,7 @@ To install Core on its own, add the release as a flake input. Include
 `inputs.remya-core.nixosModules.default` in your NixOS module list and rebuild.
 
 ```nix
-inputs.remya-core.url = "tarball+https://github.com/remyhuang03/remya-core/releases/download/v0.4.0/remya-core-0.4.0-nix-x86_64.tar.gz";
+inputs.remya-core.url = "tarball+https://github.com/remya-apps/remya-core/releases/download/v0.5.0/remya-core-0.5.0-nix-x86_64.tar.gz";
 ```
 
 The module installs the CLI, user service and D-Bus activation. Each Remya
@@ -58,14 +60,12 @@ system updates.
 
 ### Arch Linux (manual release archive)
 
-Download one Linux x86_64 archive and its `SHA256SUMS` into an empty directory.
-Use an archive whose installer supports `--privileged-helper` for Settings
-authorization. [GitHub Releases](https://github.com/remyhuang03/remya-core/releases)
+Download the Linux x86_64 archive and `SHA256SUMS` from [Core 0.5.0](https://github.com/remya-apps/remya-core/releases/tag/v0.5.0) into an empty directory.
 
 ```bash
-sha256sum -c SHA256SUMS
-tar --zstd -xf ./remya_core-*-linux-x86_64.tar.zst
-cd ./remya_core-*-linux-x86_64
+sha256sum -c SHA256SUMS --ignore-missing
+tar --zstd -xf ./remya_core-0.5.0-linux-x86_64.tar.zst
+cd ./remya_core-0.5.0-linux-x86_64
 sudo python tool/install.py --privileged-helper
 python tool/install.py
 ```
@@ -73,8 +73,7 @@ python tool/install.py
 The administrator command installs the helper Settings uses for authorized
 system changes. Run it again when upgrading Core. The user installer adds the
 `remya` command, D-Bus activation and a user service that starts with the
-graphical session. Enable the optional system updater separately
-when installing outside the system package manager. See
+graphical session. The optional Arch updater setup script is available in the Core source tree. See [System updates](https://github.com/remya-apps/remya-core/blob/v0.5.0/docs/updates.md#system-setup) and
 [build, installation and migration instructions](docs/xdg-layout.md).
 
 ## NixOS development
