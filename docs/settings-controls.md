@@ -104,3 +104,4 @@ Metrics are defined in `remya_ui/lib/src/settings/button_style.dart` and, for `S
   value is unavailable; keep the last valid value visible.
 - Keep labels short: a name or status, not an action sentence.
 - A dropdown option that is visible but unavailable uses `SettingsChoiceOption(enabled: false)` with a text status.
+- Loading: `RemyaLoadingBar` for a page or section that is loading; `LoadingIndicator` for a short indeterminate wait in a control, row or card; `LinearProgressIndicator`/`CircularProgressIndicator` only with a `value` for measured progress.

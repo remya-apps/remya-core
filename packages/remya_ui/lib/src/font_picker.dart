@@ -141,7 +141,7 @@ class _FontPickerState extends State<_FontPicker> {
               future: _systemFonts,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != .done) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const Center(child: LoadingIndicator());
                 }
                 final fonts = snapshot.data;
                 final options = _options(fonts);

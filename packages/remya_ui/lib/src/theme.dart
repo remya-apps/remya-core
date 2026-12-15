@@ -76,10 +76,17 @@ class RemyaTheme {
     return .new(
       useMaterial3: true,
       colorScheme: colors,
+      typography: .material2025(platform: .linux, colorScheme: colors),
       iconButtonTheme: const .new(variant: .material3Expressive),
       filledButtonTheme: const .new(variant: .material3Expressive),
       elevatedButtonTheme: const .new(variant: .material3Expressive),
       outlinedButtonTheme: const .new(variant: .material3Expressive),
+      textButtonTheme: const .new(variant: .material3Expressive),
+      // copyWith: the constructor's opt-in flag is deprecated, copyWith's is not.
+      progressIndicatorTheme: const ProgressIndicatorThemeData().copyWith(
+        year2023: false,
+      ),
+      sliderTheme: const SliderThemeData().copyWith(year2023: false),
       menuTheme: const MenuThemeData(style: menuStyle),
       menuButtonTheme: MenuButtonThemeData(
         style: ButtonStyle(
