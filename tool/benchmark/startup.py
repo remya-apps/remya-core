@@ -39,6 +39,7 @@ class Trace:
     def __init__(self, namespace):
         self.namespace = namespace
         self.surfaces, self.buffers, self.configured = {}, {}, {}
+        self.pending_buffers = {}
         self.layers = []
 
     def feed(self, line):
@@ -50,6 +51,13 @@ class Trace:
         ids = [arg.rpartition("#")[2] for arg in args]
         if message == "create_surface":
             self.surfaces[ids[0]] = {"parent": None, "scale": 1, "buffer": None, "layer": None}
+        elif interface == "zwp_linux_buffer_params_v1" and message == "create":
+            # Asynchronous allocation reports the buffer ID in a later event.
+            self.pending_buffers[number] = (int(args[0]), int(args[1]))
+        elif interface == "zwp_linux_buffer_params_v1" and message == "created":
+            self.buffers[ids[0]] = self.pending_buffers.pop(number, None)
+        elif interface == "zwp_linux_buffer_params_v1" and message in ("failed", "destroy"):
+            self.pending_buffers.pop(number, None)
         elif message == "create_immed":
             self.buffers[ids[0]] = (int(args[1]), int(args[2]))
         elif message == "create_buffer":
