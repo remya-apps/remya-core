@@ -76,10 +76,11 @@ system changes. Run it again when upgrading Core. The user installer adds the
 graphical session. The optional Arch updater setup script is available in the Core source tree. See [System updates](https://github.com/remya-apps/remya-core/blob/v0.5.0/docs/updates.md#system-setup) and
 [build, installation and migration instructions](docs/xdg-layout.md).
 
-## NixOS development
+## Development
 
-See [NixOS debugging](docs/nixos-debug.md) for the development shell, a private
-D-Bus smoke test, and running Core alongside Remya apps in a Hyprland VM.
+Build, checks and the NixOS shell: [Development](https://apps.remya.top/docs/core/development).
+
+The reload-memory check, and the shared measurement used by Bar, Launcher and Screen Capture: [Benchmark](https://apps.remya.top/docs/core/benchmark).
 
 ## License
 
