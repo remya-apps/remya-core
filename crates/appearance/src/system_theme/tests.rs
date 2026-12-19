@@ -261,3 +261,15 @@ fn locked_gnome_values_fail_before_touching_gtk_files() {
     assert!(apply_context(&context, SystemThemeMode::Dark, None).is_err());
     assert!(!context.config.join("gtk-3.0/settings.ini").exists());
 }
+
+#[test]
+fn update_lock_is_released_while_a_copy_is_still_open() {
+    let directory = tempfile::tempdir().unwrap();
+    let context = context(directory.path());
+    let lock = context.lock().unwrap();
+    // A forked child shares the open file in the same way until it execs.
+    let _inherited = lock.0.try_clone().unwrap();
+    assert!(context.lock().is_err());
+    drop(lock);
+    assert!(context.lock().is_ok());
+}

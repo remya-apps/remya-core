@@ -81,7 +81,7 @@ impl Context {
         })
     }
 
-    pub fn lock(&self) -> Result<File, String> {
+    pub fn lock(&self) -> Result<UpdateLock, String> {
         let directory = self.config.join("remya/shared");
         fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
         let lock = OpenOptions::new()
@@ -94,7 +94,17 @@ impl Context {
             .map_err(|error| error.to_string())?;
         lock.try_lock()
             .map_err(|error| format!("Another appearance update is in progress: {error}"))?;
-        Ok(lock)
+        Ok(UpdateLock(lock))
+    }
+}
+
+/// Unlocks explicitly: closing the file is not enough while a child process
+/// forked by another thread still holds a copy of it.
+pub(crate) struct UpdateLock(File);
+
+impl Drop for UpdateLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
     }
 }
 
