@@ -63,6 +63,12 @@ for package in sorted((packages[item] for item in included if item not in backen
         # The rten crates.io packages omit the license files; these come from the v0.28.0 tag.
         assert package['version'] == '0.28.0'
         files.extend(sorted((root / 'tool/licenses/rten-96147920a58fd84057826dfd358a227c06d4447b').iterdir()))
+    if package['name'] == 'v4l2-sys-mit':
+        # The workspace's raw bindings tarball omits the libv4l-rs MIT license.
+        assert package['version'] == '0.3.0'
+        v4l = next(item for item in packages.values()
+                   if item['name'] == 'v4l' and item['version'] == '0.14.0')
+        files.append(Path(v4l['manifest_path']).parent / 'LICENSE.txt')
     if package['license_file']:
         declared = directory / package['license_file']
         assert declared.is_file(), str(declared)
@@ -90,5 +96,9 @@ for file, source in [
 ]:
     notices.append(f"\n{'=' * 72}\nBundled code themes ({source})\n"
                    "License: MIT\n\nLICENSE\n" + (theme_licenses / file).read_text().rstrip() + "\n")
+# remya_auto_brightness adapts Chromium's GaussianTrainer learning step.
+notices.append(f"\n{'=' * 72}\nChromium GaussianTrainer (chrome/browser/ash/power/auto_screen_brightness/gaussian_trainer.cc)\n"
+               "Copyright 2018 The Chromium Authors\nLicense: BSD-3-Clause\n\nLICENSE\n" +
+               (root / 'tool/licenses/chromium/LICENSE').read_text().rstrip() + "\n")
 (root / 'assets/licenses/rust-dependencies.txt').write_text(''.join(notices).rstrip() + '\n')
 print(f"Bundled notices for {count} Rust dependencies")
