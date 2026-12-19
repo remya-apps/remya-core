@@ -12,7 +12,13 @@
   <!-- Get/Set display-gamma controls live hyprsunset gamma (10-100).
        Get/Set display-gamma:<output> controls one active Wayland output (10-100).
        Both return {output,gamma,available,reason}. Changed uses display-gamma.
-       Get/Set display-brightness:<output> controls hardware brightness. -->
+       Get/Set display-brightness:<output> controls hardware brightness; observations include automatic. -->
+  <!-- Get auto-brightness returns enabled, source, sources, interval, level, read_at,
+       paused, error and outputs. Get auto-brightness.enabled|source|interval|output|reset
+       wraps the corresponding value in catalog metadata.
+       Set auto-brightness.enabled true|false, .source sensor|daylight|camera,
+       .interval 1|5|15|30, .output:<output> true|false, .reset reset.
+       Writes return state; Changed auto-brightness publishes updates. -->
   <!-- Airplane: Get airplane returns live derived radio state; Get/Set
        airplane.enabled and airplane.wifi accept boolean strings. Set airplane.enabled
        disables/enables NM Wi-Fi/WWAN and all BlueZ adapters with readback.

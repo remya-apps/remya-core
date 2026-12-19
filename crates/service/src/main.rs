@@ -1,4 +1,5 @@
 mod ai;
+mod auto_brightness;
 mod events;
 mod passkey_request;
 mod paths;
@@ -6,6 +7,7 @@ mod privileged;
 mod requests;
 mod shared_tables;
 mod state;
+use auto_brightness::Event;
 use gio::glib::{self, variant::ToVariant};
 use std::sync::{Arc, Mutex};
 const NAME: &str = "top.remya.Core1";
@@ -329,7 +331,15 @@ fn run() -> Result<(), String> {
         .unwrap();
     let handler = state.clone();
     let software_dimming = requests.software_dimming.clone();
+    let auto_brightness = requests.auto_brightness.clone();
     let main_loop = glib::MainLoop::new(None, false);
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        let termination = main_loop.clone();
+        glib::unix_signal_add_local(signal, move || {
+            termination.quit();
+            glib::ControlFlow::Break
+        });
+    }
     let quit = main_loop.clone();
     let _registration = bus
         .register_object(PATH, &info)
@@ -362,6 +372,7 @@ fn run() -> Result<(), String> {
                                 if ["Set", "Replace"].contains(&method.as_str()) {
                                     if args[0] != remya_applications::UNINSTALL
                                         && !requests::is_google_account_write(&args[0])
+                                        && !requests::is_auto_brightness(&args[0])
                                     {
                                         let topic = if args[0].starts_with(
                                             remya_display::software_dimming::OUTPUT_PREFIX,
@@ -400,6 +411,19 @@ fn run() -> Result<(), String> {
                     let result = state.execute(&work_method, &work_args).and_then(|value| {
                         if work_method == "Quit" {
                             state.requests.stop_kiosk()?;
+                        }
+                        if work_method == "Set" {
+                            state
+                                .requests
+                                .brightness_changed(&work_args[0], &work_args[1], &value);
+                        }
+                        if work_method == "Reload"
+                            || (work_method == "Set"
+                                && work_args[0] != remya_display::manager::BRIGHTNESS
+                                && remya_display::manager::is_display_setting(&work_args[0]))
+                            || (work_method == "Resolve" && work_args[0] == "display")
+                        {
+                            state.requests.auto_brightness.send(Event::Outputs);
                         }
                         Ok(value)
                     });
@@ -498,7 +522,6 @@ fn run() -> Result<(), String> {
                 }
                 if method == "Quit" && succeeded {
                     let _ = bus.flush_future().await;
-                    state.lock().unwrap().shutdown();
                     quit.quit();
                 }
             });
@@ -529,23 +552,45 @@ fn run() -> Result<(), String> {
     let polling = state.clone();
     let poll_bus = bus.clone();
     let mut ticks = 0u32;
-    events::watch(state.clone(), bus.clone());
+    let context = glib::MainContext::default();
+    let _owner = context.acquire().map_err(|e| e.to_string())?;
+    let _lid = events::watch_lid(auto_brightness.clone());
+    auto_brightness.start(state.clone(), bus.clone(), software_dimming.clone());
+    events::watch(state.clone(), bus.clone(), auto_brightness.clone());
     events::watch_sound(state.clone(), bus.clone());
-    if let Err(error) = events::watch_backlight(state.clone(), bus.clone()) {
+    if let Err(error) = events::watch_backlight(state.clone(), bus.clone(), auto_brightness.clone())
+    {
         eprintln!("Backlight events unavailable: {error}");
     }
     let _network_subscriptions = events::watch_network(state.clone(), bus.clone());
-    let _power_sleep = events::watch_power_sleep(state.clone());
+    let _power_sleep = events::watch_power_sleep(state.clone(), auto_brightness.clone());
     let power_state = state.clone();
     let power_bus = bus.clone();
+    let power_auto = auto_brightness.clone();
     std::thread::spawn(move || {
+        let mut previous = None;
+        let mut screen_on = None;
         loop {
             {
                 let mut s = power_state.lock().unwrap();
                 let before = s.power.state();
                 s.power.tick();
-                if s.power.state() != before {
-                    signal(&power_bus, "power", &s.power.state());
+                let after = s.power.state();
+                if after != before {
+                    signal(&power_bus, "power", &after);
+                }
+                let current = (after, s.power.dimming());
+                if previous.as_ref() != Some(&current) {
+                    power_auto.send(Event::Power);
+                    previous = Some(current);
+                }
+                if screen_on != s.power.screen_on {
+                    screen_on = s.power.screen_on;
+                    if let Some(on) = screen_on {
+                        power_auto.send(Event::Screen(on));
+                    } else {
+                        power_auto.send(Event::Outputs);
+                    }
                 }
             }
             std::thread::sleep(std::time::Duration::from_secs(1));
@@ -661,6 +706,8 @@ fn run() -> Result<(), String> {
         glib::ControlFlow::Continue
     });
     main_loop.run();
+    auto_brightness.shutdown();
+    state.lock().unwrap().shutdown();
     bus.unregister_object(_registration)
         .map_err(|e| e.to_string())?;
     drop(state);

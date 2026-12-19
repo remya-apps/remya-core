@@ -23,6 +23,7 @@ pub struct Brightness {
     pub raw_value: Option<u32>,
     pub raw_max: Option<u32>,
     pub safe_min_raw: Option<u32>,
+    pub automatic: bool,
     pub reason: String,
 }
 
@@ -35,6 +36,7 @@ impl Brightness {
             raw_value: Some(value),
             raw_max: Some(max),
             safe_min_raw: Some(floor),
+            automatic: false,
             reason: if value == 0 {
                 "The display reports a raw hardware brightness of zero".into()
             } else {
@@ -51,6 +53,7 @@ impl Brightness {
             raw_value: None,
             raw_max: None,
             safe_min_raw: None,
+            automatic: false,
             reason,
         }
     }
@@ -280,11 +283,27 @@ fn verify_ddc_readback(
 #[derive(Default)]
 pub struct BrightnessBackend {
     ddc: Option<Result<BTreeMap<String, String>, String>>,
+    automatic: BTreeMap<String, u32>,
 }
 
 impl BrightnessBackend {
     pub fn forget_detection(&mut self) {
         self.ddc = None;
+    }
+
+    pub fn forget_automatic(&mut self) {
+        self.automatic.clear();
+    }
+
+    fn mark_automatic(&self, mut brightness: Brightness) -> Brightness {
+        if let (Some(raw), Some(max), Some(last)) = (
+            brightness.raw_value,
+            brightness.raw_max,
+            self.automatic.get(&brightness.output),
+        ) {
+            brightness.automatic = raw.abs_diff(*last) <= max / 100 + 1;
+        }
+        brightness
     }
 
     fn ddc_buses(&mut self) -> Result<&BTreeMap<String, String>, String> {
@@ -304,17 +323,22 @@ impl BrightnessBackend {
         self.read_from(Path::new("/sys/class/backlight"), output, outputs)
     }
 
-    pub(crate) fn read_backlight(output: &str, outputs: &[String]) -> Option<Brightness> {
-        Self::read_backlight_from(Path::new("/sys/class/backlight"), output, outputs)
+    pub(crate) fn read_backlight(&self, output: &str, outputs: &[String]) -> Option<Brightness> {
+        self.read_backlight_from(Path::new("/sys/class/backlight"), output, outputs)
     }
 
-    fn read_backlight_from(root: &Path, output: &str, outputs: &[String]) -> Option<Brightness> {
+    fn read_backlight_from(
+        &self,
+        root: &Path,
+        output: &str,
+        outputs: &[String],
+    ) -> Option<Brightness> {
         let list = backlights(root);
         let device = backlight_for(&list, output, outputs)?;
         Some(match read_backlight(root, &device.name) {
             Ok((value, max)) => {
                 let floor = device.safe_min_raw(root, max);
-                Brightness::observed(output, "backlight", value, max, floor)
+                self.mark_automatic(Brightness::observed(output, "backlight", value, max, floor))
             }
             Err(error) => Brightness::unavailable(output, Some("backlight"), error),
         })
@@ -322,7 +346,7 @@ impl BrightnessBackend {
 
     fn read_from(&mut self, root: &Path, output: &str, outputs: &[String]) -> Brightness {
         let unavailable = |reason| Brightness::unavailable(output, None, reason);
-        if let Some(backlight) = Self::read_backlight_from(root, output, outputs) {
+        if let Some(backlight) = self.read_backlight_from(root, output, outputs) {
             return backlight;
         }
         if is_internal(output) {
@@ -336,14 +360,42 @@ impl BrightnessBackend {
             return unavailable("This display does not support DDC/CI".into());
         };
         match ddc_read(&bus) {
-            Ok((value, max)) => {
-                Brightness::observed(output, "ddc", value, max, conservative_floor(max))
-            }
+            Ok((value, max)) => self.mark_automatic(Brightness::observed(
+                output,
+                "ddc",
+                value,
+                max,
+                conservative_floor(max),
+            )),
             Err(error) => unavailable(error),
         }
     }
 
     pub fn set(
+        &mut self,
+        output: &str,
+        outputs: &[String],
+        wanted: u32,
+    ) -> Result<Brightness, String> {
+        let actual = self.set_hardware(output, outputs, wanted)?;
+        self.automatic.remove(output);
+        Ok(actual)
+    }
+
+    pub fn set_automatic(
+        &mut self,
+        output: &str,
+        outputs: &[String],
+        wanted: u32,
+    ) -> Result<Brightness, String> {
+        let actual = self.set_hardware(output, outputs, wanted)?;
+        if let Some(raw) = actual.raw_value {
+            self.automatic.insert(output.to_owned(), raw);
+        }
+        Ok(self.mark_automatic(actual))
+    }
+
+    fn set_hardware(
         &mut self,
         output: &str,
         outputs: &[String],
@@ -545,6 +597,20 @@ mod tests {
         assert_eq!(read.raw_value, Some(50));
         assert_eq!(read.raw_max, Some(200));
         assert_eq!(read.safe_min_raw, Some(2));
+        assert!(!read.automatic);
+        backend.automatic.insert("eDP-1".into(), 47);
+        assert!(backend.read_from(&class, "eDP-1", &outputs).automatic);
+        assert!(
+            backend
+                .read_backlight_from(&class, "eDP-1", &outputs)
+                .unwrap()
+                .automatic
+        );
+        backend.automatic.insert("eDP-1".into(), 46);
+        assert!(!backend.read_from(&class, "eDP-1", &outputs).automatic);
+        backend.automatic.insert("eDP-1".into(), 50);
+        backend.forget_automatic();
+        assert!(!backend.read_from(&class, "eDP-1", &outputs).automatic);
         fs::write(class.join("intel/max_brightness"), "0\n").unwrap();
         let invalid = backend.read_from(&class, "eDP-1", &outputs);
         assert_eq!(invalid.percent, None);

@@ -481,6 +481,57 @@
               "unit": "%"
             },
             {
+              "id": "auto-brightness.enabled",
+              "title": "Automatic brightness",
+              "type": "toggle",
+              "availability": "available",
+              "reason": "Follows the light around you. A manual change stays until the light changes.",
+              "value": false
+            },
+            {
+              "id": "auto-brightness.source",
+              "title": "Light source",
+              "type": "choice",
+              "availability": "available",
+              "reason": "How Remy'a estimates the light around you.",
+              "options": [
+                "sensor",
+                "daylight",
+                "camera"
+              ],
+              "value": "daylight"
+            },
+            {
+              "id": "auto-brightness.interval",
+              "title": "Check every",
+              "type": "choice",
+              "availability": "available",
+              "reason": "Time between camera readings.",
+              "options": [
+                "1",
+                "5",
+                "15",
+                "30"
+              ],
+              "value": "5"
+            },
+            {
+              "id": "auto-brightness.output",
+              "title": "Adjust this display",
+              "type": "toggle",
+              "availability": "available",
+              "reason": "Include this display in automatic brightness.",
+              "value": true
+            },
+            {
+              "id": "auto-brightness.reset",
+              "title": "Reset learned brightness",
+              "type": "action",
+              "availability": "available",
+              "reason": "Forgets your adjustments and starts again from the current brightness.",
+              "value": "Reset"
+            },
+            {
               "id": "display.af8e280d",
               "title": "Color preset",
               "type": "choice",

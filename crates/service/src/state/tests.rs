@@ -1,5 +1,27 @@
 use super::*;
 #[test]
+fn automatic_brightness_get_uses_the_published_snapshot() {
+    let root = tempfile::tempdir().unwrap();
+    let roots = Roots::detect(Some(root.path().into())).unwrap();
+    let config = roots.system.join("auto-brightness.toml");
+    let state = Mutex::new(State::new(roots));
+    let guard = state.lock().unwrap();
+    let get = |key: &str| {
+        guard
+            .requests
+            .execute(&state, "Get", &[key.into()])
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(get("auto-brightness")["enabled"], false);
+    assert_eq!(get("auto-brightness.enabled")["value"], false);
+    assert_eq!(get("auto-brightness.interval")["value"], "5");
+    assert_eq!(get("auto-brightness.output")["value"], json!({}));
+    assert_eq!(get("auto-brightness.reset")["value"], Value::Null);
+    assert!(!config.exists());
+}
+
+#[test]
 fn atomic_preferences_preserve_links_permissions_and_reject_malformed_files() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();

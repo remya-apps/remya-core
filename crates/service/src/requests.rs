@@ -1,6 +1,8 @@
 //! Request paths whose work must not run under the system-feature State lock.
 use crate::{
-    ai, passkey_request,
+    ai,
+    auto_brightness::{AutoBrightness, Event},
+    passkey_request,
     paths::Roots,
     shared_tables::{CODE_THEME, PREFERENCES, SharedFile},
     state::State,
@@ -8,13 +10,17 @@ use crate::{
 use remya_applications as applications;
 use remya_background::{BackgroundManager, RealDesktop};
 use remya_display::software_dimming::{OUTPUT_PREFIX, SoftwareDimming};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
 };
 
 pub const GOOGLE_ACCOUNT: &str = "google-account";
+pub const AUTO_BRIGHTNESS: &str = "auto-brightness";
+pub fn is_auto_brightness(id: &str) -> bool {
+    id == AUTO_BRIGHTNESS || id.starts_with("auto-brightness.")
+}
 const GOOGLE_CONNECT: &str = "google-account.connect";
 const GOOGLE_AVATAR_SYNC: &str = "google-account.avatar-sync";
 const GOOGLE_CANCEL: &str = "google-account.cancel";
@@ -42,6 +48,8 @@ pub struct Requests {
     pub background: Arc<Mutex<BackgroundManager<RealDesktop>>>,
     pub apps: Arc<Mutex<remya_app_preferences::Store>>,
     pub software_dimming: Arc<Mutex<SoftwareDimming>>,
+    pub auto_brightness: AutoBrightness,
+    auto_brightness_reasons: Arc<BTreeMap<String, Value>>,
     kiosk: Arc<Mutex<remya_kiosk::Kiosk>>,
     code_themes: remya_code_highlight::Store,
     highlighter: Arc<remya_code_highlight::Highlighter>,
@@ -51,6 +59,7 @@ pub struct Requests {
 impl Requests {
     pub fn new(roots: &Roots, catalog: &Value, background: BackgroundManager<RealDesktop>) -> Self {
         let mut prefixes = BTreeSet::from([GOOGLE_ACCOUNT.to_owned()]);
+        let mut auto_brightness_reasons = BTreeMap::new();
         for page in catalog["pages"].as_array().unwrap() {
             prefixes.insert(
                 page["id"]
@@ -63,6 +72,10 @@ impl Requests {
             );
             for section in page["sections"].as_array().unwrap() {
                 for control in section["controls"].as_array().unwrap() {
+                    let id = control["id"].as_str().unwrap();
+                    if is_auto_brightness(id) {
+                        auto_brightness_reasons.insert(id.to_owned(), control["reason"].clone());
+                    }
                     prefixes.insert(
                         control["id"]
                             .as_str()
@@ -109,6 +122,11 @@ impl Requests {
                 remya_display::atomic_write,
             ))),
             software_dimming: Arc::default(),
+            auto_brightness: AutoBrightness::new(
+                roots.system.join("auto-brightness.toml"),
+                roots.state.join("auto-brightness-camera.json"),
+            ),
+            auto_brightness_reasons: Arc::new(auto_brightness_reasons),
             kiosk: Arc::new(Mutex::new(remya_kiosk::Kiosk::new(
                 roots.system.join(remya_kiosk::CONFIG_FILE),
             ))),
@@ -134,10 +152,25 @@ impl Requests {
         args: &[String],
     ) -> Option<Result<Value, String>> {
         let key = args.first().map(String::as_str).unwrap_or_default();
+        if is_auto_brightness(key) {
+            return match method {
+                "Get" => Some(self.get_auto_brightness(key)),
+                "Set" => Some(self.auto_brightness.set(key, &args[1])),
+                _ => None,
+            };
+        }
         if let Some(output) = key.strip_prefix(OUTPUT_PREFIX) {
             return match method {
                 "Get" => Some(Ok(self.software_dimming.lock().unwrap().get(output))),
-                "Set" => Some(self.software_dimming.lock().unwrap().set(output, &args[1])),
+                "Set" => Some(
+                    self.software_dimming
+                        .lock()
+                        .unwrap()
+                        .set(output, &args[1])
+                        .inspect(|value| {
+                            self.brightness_changed(key, &args[1], value);
+                        }),
+                ),
                 _ => None,
             };
         }
@@ -240,6 +273,79 @@ impl Requests {
                 Some(result)
             }
             _ => None,
+        }
+    }
+
+    fn get_auto_brightness(&self, key: &str) -> Result<Value, String> {
+        if key == AUTO_BRIGHTNESS {
+            return Ok(self.auto_brightness.get());
+        }
+        let reason = self
+            .auto_brightness_reasons
+            .get(key)
+            .ok_or("InvalidArgument:Unknown setting")?;
+        let state = self.auto_brightness.get();
+        let value = match key {
+            "auto-brightness.enabled" => state["enabled"].clone(),
+            "auto-brightness.source" => state["source"].clone(),
+            "auto-brightness.interval" => json!(state["interval"].to_string()),
+            "auto-brightness.output" => Value::Object(
+                state["outputs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|output| {
+                        Some((
+                            output["output"].as_str()?.to_owned(),
+                            output["enabled"].clone(),
+                        ))
+                    })
+                    .collect(),
+            ),
+            _ => Value::Null,
+        };
+        Ok(json!({"id":key,"availability":"available","reason":reason,"value":value}))
+    }
+
+    pub fn brightness_changed(&self, key: &str, raw: &str, response: &Value) {
+        if let Some(output) = key.strip_prefix(OUTPUT_PREFIX) {
+            if response["available"] == true
+                && let Ok(percent) = raw.parse()
+            {
+                self.auto_brightness.send(Event::Gamma {
+                    output: output.into(),
+                    percent,
+                });
+            }
+            return;
+        }
+        let (output, requested) = if let Some(output) = key.strip_prefix("display-brightness:") {
+            (output.to_owned(), raw.parse::<u32>().ok())
+        } else if key == remya_display::manager::BRIGHTNESS {
+            let Ok(request) = serde_json::from_str::<Value>(raw) else {
+                return;
+            };
+            let Some(output) = request["output"].as_str() else {
+                return;
+            };
+            (
+                output.to_owned(),
+                request["value"]
+                    .as_str()
+                    .and_then(|value| value.parse().ok()),
+            )
+        } else {
+            return;
+        };
+        if let Some(percent) = response["outputs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|brightness| brightness["output"] == output)
+            .and_then(|brightness| brightness["percent"].as_u64().map(|percent| percent as u32))
+            .or(requested)
+        {
+            self.auto_brightness.send(Event::Manual { output, percent });
         }
     }
 

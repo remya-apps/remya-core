@@ -12,7 +12,7 @@ Only absolute XDG roots are used. Missing or relative values fall back to absolu
 | Data | `$XDG_DATA_HOME/remya/core/` | `<repo>/config/data/` |
 | State | `$XDG_STATE_HOME/remya/core/` | `<repo>/config/state/` |
 
-System filenames remain `display.toml`, `night-light.toml`, `input.toml`,
+System filenames remain `display.toml`, `auto-brightness.toml`, `night-light.toml`, `input.toml`,
 `desktop.toml`, `appearance.toml` (desktop light/dark snapshot), `themes.toml`, `text-size.toml`, `language.toml`, `hostname.toml`,
 `default-apps.toml`, `startup.toml`, `network.toml`, `background.toml`, `power.json`,
 `power.runtime.json`, `cameras.toml`, `date-time.toml`, `cleanup.toml`, `kiosk.json`,
@@ -44,6 +44,12 @@ live in data `backgrounds/`. Downloaded code themes live in data `code-themes/`
 as `<curated id>.<tmTheme|json>` or `url-<first 16 hex digits of SHA-256(url)>.<tmTheme|json>`;
 the directory is created on the first download. Battery history is state `power.sqlite3`, with SQLite
 WAL/SHM files beside it. Generated debug files are ignored by Git.
+Automatic brightness stores its opt-in, source selection, sampling interval and
+per-display learned curves in the system root's `auto-brightness.toml`.
+The first successful Set creates this file. A camera measurement temporarily
+writes `auto-brightness-camera.json` in the state root to recover the camera's
+controls after an interrupted measurement. The file is removed after restoration.
+See [automatic brightness](auto-brightness.md).
 Camera preview frames are process-local memory owned by the Settings GUI; the
 optional Core camera preview library writes no configuration, data or cache.
 

@@ -24,6 +24,7 @@ optdepends=(
   'networkmanager: network settings'
   'bluez: Bluetooth settings'
   'ddcutil: external monitor brightness'
+  'iio-sensor-proxy: ambient light sensor for automatic brightness'
   'cups: printer and queue management'
   'libfido2: security key management'
   'libsecret: Google and AI credential storage through secret-tool'

@@ -95,6 +95,9 @@ No command evaluates shell input. IDs are stable catalog IDs, not translated lab
 | `get display-gamma:<output>` | `Get(s key)` with `display-gamma:<output>` | Live software dimming for one active Wayland output |
 | `get display-brightness` | `Get(s key)` with `display-brightness` | Hardware brightness per active output, or why it is unavailable |
 | `get display-brightness:<output>` | `Get(s key)` with `display-brightness:<output>` | Hardware brightness for one active output |
+| `get auto-brightness` | `Get(s key)` with `auto-brightness` | Automatic brightness settings, effective source, latest reading and output status |
+| `get auto-brightness.<setting>` | `Get(s key)` with the setting ID | Catalog metadata with current value |
+| `set auto-brightness.<setting> <value>` | `Set(ss id, value)` with an automatic brightness operation | Updated automatic brightness state |
 | `get catalog` | `Get(s key)` with `catalog` | Sources, categories, and page summaries |
 | `get passkeys` | `Get(s key)` with `passkeys` | USB security-key capabilities and installed provider shortcuts |
 | `passkey-list <device-id>` / `passkey-delete <device-id> <credential-id>` | `PasskeyCredentials(hsss pin, operation, device, credential)` | List or delete discoverable credentials on one USB FIDO2 key |
@@ -652,9 +655,10 @@ keys and other tools change it. Built-in panels read `actual_brightness` from
 `/sys/class/backlight` and write through logind `Session.SetBrightness`, without
 root. External displays use the optional `ddcutil` command through a separate
 process, which needs the `i2c-dev` module and I2C access. Other outputs report a
-`reason`. Brightness is read when the page opens, not while polling, because
-DDC/CI is slow. See [live display controls](#live-display-controls) for the
-hardware floor and readback contract.
+`reason`. Brightness is read on page entry and as needed by automatic brightness,
+with DDC/CI reads limited because they are slow. See
+[live display controls](#live-display-controls) for the hardware floor and
+readback contract.
 
 `cargo test -p remya_display` covers parsing, validation, reconciliation,
 confirmation, and failures against a fake compositor. `../../remya-settings/test/display_test.dart` covers
@@ -1353,15 +1357,56 @@ floor. A raw-zero observation from outside Core has `percent: null` and a
 `reason`. Core never writes raw zero.
 
 Each brightness observation includes `output`, `percent`, `backend`, `reason`,
-`raw_value`, `raw_max`, and `safe_min_raw`. The raw fields are null when no reading
-is available. A successful Set includes the observation both at the top level
-and in the one-element `outputs` list. Core requires exact raw readback at the
+`raw_value`, `raw_max`, `safe_min_raw`, and `automatic`. The raw fields are null
+when no reading is available. `automatic` is true when an observed raw value is
+within `raw_max / 100 + 1` of the most recent automatic write. A manual Core
+brightness write clears that output's remembered automatic value. A successful
+Set includes the observation both at the top level and in the one-element
+`outputs` list. Core requires exact raw readback at the
 floor and attempts to restore the previous visible raw level after a failed
 floor write. DDC/CI keeps a minimum of roughly 1% of VCP 10 (at least raw 1) and
 requires exact readback for every write. Kernel backlights use the same
 conservative default. See [device-specific raw-one opt-in](xdg-layout.md#backlight-controller-opt-in)
 for verified built-in panels. These are live observations and writes, excluded
 from saved conflicts.
+
+## Automatic brightness
+
+`Get("auto-brightness")` returns the last published state and requests a refresh.
+The daemon emits `Changed("auto-brightness", state)` when the state changes.
+
+| Field | Type and meaning |
+| --- | --- |
+| `enabled` | Boolean global switch |
+| `source` | Effective source ID (`sensor`, `daylight`, `camera`) or null |
+| `sources` | Ordered list of `{id, available, reason}` for the three sources |
+| `interval` | Camera sampling interval in minutes |
+| `level` | Equivalent lux rounded to an integer, or null |
+| `read_at` | Unix seconds of the reading, or null |
+| `paused`, `error` | Nullable explanations |
+| `outputs` | List of `{output, enabled, held, error}` for connected displays |
+
+Each Set returns the complete state. Use the literal values below.
+
+| Setting ID | Set value |
+| --- | --- |
+| `auto-brightness.enabled` | `true` or `false` |
+| `auto-brightness.source` | `sensor`, `daylight`, or `camera` |
+| `auto-brightness.interval` | `1`, `5`, `15`, or `30` |
+| `auto-brightness.output:<output>` | `true` or `false` |
+| `auto-brightness.reset` | `reset` |
+
+`Get("auto-brightness.enabled|source|interval|output|reset")` (one suffix)
+returns `{id, availability, reason, value}` with the catalog availability and
+reason. The values are respectively boolean, effective source ID or null,
+interval as a string, an output-name-to-boolean map, and null. Unknown outputs
+and invalid values return InvalidArgument. Choosing an unavailable source or
+enabling with no available source returns Unavailable.
+
+The feature starts disabled if its configuration is missing. A malformed file
+is preserved and its error reported until a valid Set. See
+[automatic brightness](auto-brightness.md) for source selection, sampling,
+per-display behavior, and camera privacy.
 
 ## Startup apps
 

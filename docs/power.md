@@ -50,8 +50,11 @@ profile. Managed refreshes adopt verified external profile and idle timeout chan
 Optional dimming affects built-in kernel backlights only, reducing the entry
 brightness to 70 percent, with a minimum of 1 percent. Exit restores only a
 backlight still at the automatic level. Runtime restoration state survives a
-service restart. Physical brightness is live state, not configuration to restore
-on every startup.
+service restart. For outputs managed by [automatic brightness](auto-brightness.md),
+its controller applies the same 70 percent factor to the current base brightness.
+Power skips its own dimming writes for those outputs and resumes restoration
+bookkeeping if automatic management ends during Energy saver. Physical brightness
+remains live state.
 
 ## Battery history
 

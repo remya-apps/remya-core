@@ -5,9 +5,14 @@ import 'package:dbus/dbus.dart';
 import 'package:remya_client/settings_contract.dart';
 
 const usage = '''Usage: remya <command> [arguments]
-  get <theme|system|system-information|hostname|display|display-brightness|background|accent|typography|code-theme|fonts|startup|startup-candidates:query|network|proxy|airplane|bluetooth|sound|power|battery-saver|battery-history:json|cameras|account-information|updates|storage|printers|cleanup|font-search:query|font:family|catalog|about|page:id|setting-id>  Read state or metadata
+  get <theme|system|system-information|hostname|display|display-brightness|auto-brightness|background|accent|typography|code-theme|fonts|startup|startup-candidates:query|network|proxy|airplane|bluetooth|sound|power|battery-saver|battery-history:json|cameras|account-information|updates|storage|printers|cleanup|font-search:query|font:family|catalog|about|page:id|setting-id>  Read state or metadata
   manage <feature>                   Start managing the current system snapshot
   set <setting-id> <value|->           Apply an available setting; - reads the value from stdin
+  set auto-brightness.enabled <true|false>  Enable automatic brightness
+  set auto-brightness.source <sensor|daylight|camera>  Select the light source
+  set auto-brightness.interval <1|5|15|30>  Camera sampling interval in minutes
+  set auto-brightness.output:<output> <true|false>  Include an output
+  set auto-brightness.reset reset      Clear learned brightness
   get google-account                   Read the shared Google account status
   set google-account.connect <json>    Start sign-in with optional calendar, tasks and profile flags
   set google-account.avatar-sync <true|false>  Set Google profile picture sync

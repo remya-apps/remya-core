@@ -23,6 +23,7 @@ ureq = "3"
 remya_appearance = { path = "../appearance" }
 remya_date_time = { path = "../date_time" }
 remya_display = { path = "../display" }
+remya_auto_brightness = { path = "../auto_brightness" }
 remya_system_information = { path = "../system_information" }
 remya_background = { path = "../background" }
 remya_fonts = { path = "../fonts" }

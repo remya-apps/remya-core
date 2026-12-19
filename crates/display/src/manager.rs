@@ -411,19 +411,7 @@ impl<C: Compositor> DisplayManager<C> {
             .map_err(|_| invalid("Expected JSON with output and value"))?;
         self.refresh()?;
         if id == BRIGHTNESS {
-            let percent = request
-                .value
-                .parse::<u32>()
-                .ok()
-                .filter(|p| *p <= 100)
-                .ok_or_else(|| invalid("Brightness must be 0 to 100"))?;
-            self.monitor(&request.output)?;
-            let names = self
-                .outputs
-                .iter()
-                .map(|m| m.name.clone())
-                .collect::<Vec<_>>();
-            self.brightness.set(&request.output, &names, percent)?;
+            self.set_output_brightness(&request.output, &request.value)?;
             return Ok(self.brightness_state());
         }
         let monitor = self.monitor(&request.output)?.clone();
@@ -565,7 +553,7 @@ impl<C: Compositor> DisplayManager<C> {
             .outputs
             .iter()
             .filter(|m| !m.disabled)
-            .filter_map(|m| BrightnessBackend::read_backlight(&m.name, &names))
+            .filter_map(|m| self.brightness.read_backlight(&m.name, &names))
             .collect::<Vec<_>>();
         json!({"outputs": outputs})
     }
@@ -573,9 +561,35 @@ impl<C: Compositor> DisplayManager<C> {
     pub fn set_output_brightness(&mut self, output: &str, value: &str) -> Result<Value, String> {
         let percent = value
             .parse::<u32>()
-            .ok()
-            .filter(|p| *p <= 100)
-            .ok_or_else(|| invalid("Brightness must be 0 to 100"))?;
+            .map_err(|_| invalid("Brightness must be 0 to 100"))?;
+        self.write_output_brightness(output, percent, false)
+    }
+
+    pub fn set_automatic_brightness(
+        &mut self,
+        output: &str,
+        percent: u32,
+    ) -> Result<Value, String> {
+        self.write_output_brightness(output, percent, true)
+    }
+
+    pub fn forget_automatic(&mut self) {
+        self.brightness.forget_automatic();
+    }
+
+    pub fn outputs(&self) -> &[Monitor] {
+        &self.outputs
+    }
+
+    fn write_output_brightness(
+        &mut self,
+        output: &str,
+        percent: u32,
+        automatic: bool,
+    ) -> Result<Value, String> {
+        if percent > 100 {
+            return Err(invalid("Brightness must be 0 to 100"));
+        }
         if self.outputs.is_empty() {
             self.read_outputs()?;
         }
@@ -585,7 +599,11 @@ impl<C: Compositor> DisplayManager<C> {
             .iter()
             .map(|m| m.name.clone())
             .collect::<Vec<_>>();
-        let actual = self.brightness.set(output, &names, percent)?;
+        let actual = if automatic {
+            self.brightness.set_automatic(output, &names, percent)?
+        } else {
+            self.brightness.set(output, &names, percent)?
+        };
         let mut response = json!(actual);
         response["outputs"] = json!([actual]);
         Ok(response)

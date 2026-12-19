@@ -10,7 +10,7 @@ use remya_display::{Compositor, Hyprctl, atomic_write, brightness::BrightnessBac
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
 };
 const BUS: &str = "org.freedesktop.UPower.PowerProfiles";
@@ -232,10 +232,12 @@ pub struct Power {
     restore: Option<String>,
     manual_restore: Option<String>,
     dimmed: Vec<(String, u32, u32)>,
+    auto_managed: BTreeSet<String>,
     condition: Option<bool>,
     manual: bool,
     ticks: u32,
     sleeping: bool,
+    pub screen_on: Option<bool>,
 }
 impl Power {
     pub fn new(file: PathBuf, idle: PathBuf, database: PathBuf) -> Self {
@@ -270,10 +272,12 @@ impl Power {
             restore: runtime.restore,
             manual_restore: runtime.manual_restore,
             dimmed: runtime.dimmed,
+            auto_managed: BTreeSet::new(),
             condition: runtime.condition,
             manual: runtime.manual,
             ticks: 0,
             sleeping: false,
+            screen_on: None,
         }
     }
     fn persist_runtime(&self) -> Result<(), String> {
@@ -556,16 +560,55 @@ impl Power {
         self.adjust_brightness(self.system["profile"] == "power-saver")?;
         Ok(self.state())
     }
+
+    pub fn dimming(&self) -> bool {
+        self.system["profile"] == "power-saver" && self.saved.as_ref().is_some_and(|s| s.dim)
+    }
+
+    pub fn manage_brightness(
+        &mut self,
+        output: &str,
+        managed: bool,
+        base: u32,
+        actual: u32,
+    ) -> Result<(), String> {
+        if self.auto_managed.contains(output) == managed {
+            return Ok(());
+        }
+        let previous = self.dimmed.clone();
+        self.dimmed.retain(|(name, _, _)| name != output);
+        if !managed && self.dimming() && base > actual {
+            self.dimmed.push((output.to_owned(), base, actual));
+        }
+        if managed {
+            self.auto_managed.insert(output.to_owned());
+        } else {
+            self.auto_managed.remove(output);
+        }
+        if self.dimmed != previous {
+            if self.invalid_runtime {
+                return Err("Power runtime is unreadable; preserve it for repair".into());
+            }
+            self.persist_runtime()?;
+        }
+        Ok(())
+    }
+
     fn adjust_brightness(&mut self, enabled: bool) -> Result<(), String> {
         let dim = enabled && self.saved.as_ref().is_some_and(|s| s.dim);
         let mut backend = BrightnessBackend::default();
         let monitors = Hyprctl.monitors()?;
         let outputs = monitors.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
-        if dim && self.dimmed.is_empty() {
+        if dim {
             for m in monitors
                 .iter()
                 .filter(|m| m.name.starts_with("eDP-") || m.name.starts_with("LVDS-"))
             {
+                if self.auto_managed.contains(&m.name)
+                    || self.dimmed.iter().any(|(output, _, _)| output == &m.name)
+                {
+                    continue;
+                }
                 let b = backend.read(&m.name, &outputs);
                 if b.backend == Some("backlight")
                     && let Some(original) = b.percent
@@ -578,10 +621,13 @@ impl Power {
                     }
                 }
             }
-        } else if !dim {
+        } else {
             let mut remaining = vec![];
             let mut failure = None;
             for (output, original, actual) in self.dimmed.drain(..) {
+                if self.auto_managed.contains(&output) {
+                    continue;
+                }
                 if backend.read(&output, &outputs).percent == Some(actual)
                     && let Err(e) = backend.set(&output, &outputs, original)
                 {
@@ -609,21 +655,21 @@ impl Power {
             return;
         }
         self.ticks = self.ticks.wrapping_add(1);
+        self.screen_on = Hyprctl
+            .monitors()
+            .ok()
+            .filter(|ms| !ms.is_empty())
+            .map(|ms| ms.iter().any(|m| !m.disabled && m.dpms_status));
         if let Some(h) = &mut self.history {
             let b = if h.due() {
                 battery().unwrap_or_else(|e| json!({"error":e}))
             } else {
                 Value::Null
             };
-            let screen = match Hyprctl.monitors() {
-                Ok(ms) if !ms.is_empty() => {
-                    if ms.iter().any(|m| !m.disabled && m.dpms_status) {
-                        "screen-on"
-                    } else {
-                        "screen-off"
-                    }
-                }
-                _ => "unknown",
+            let screen = match self.screen_on {
+                Some(true) => "screen-on",
+                Some(false) => "screen-off",
+                None => "unknown",
             };
             if let Err(e) = h.observe(screen, b) {
                 self.history_error = Some(e);
@@ -665,14 +711,19 @@ impl Power {
                 .ok_or("Missing profile")?
                 .to_owned();
             set_profile("power-saver")?;
+            self.system["profile"] = json!("power-saver");
             self.restore = Some(previous);
             self.adjust_brightness(true)?;
         } else if !condition && let Some(previous) = self.restore.clone() {
             set_profile(&previous)?;
+            self.system["profile"] = json!(previous);
             self.restore = None;
             self.adjust_brightness(false)?;
         }
-        self.adjust_brightness(profile()?.active == "power-saver")?;
+        let active = profile()?.active;
+        let dim = active == "power-saver";
+        self.system["profile"] = json!(active);
+        self.adjust_brightness(dim)?;
         Ok(())
     }
     pub fn shutdown(&mut self) {
@@ -693,3 +744,49 @@ impl Power {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod brightness_tests {
+    use super::*;
+
+    #[test]
+    fn automatic_brightness_handoff_keeps_power_restore_state_consistent() {
+        let root = tempfile::tempdir().unwrap();
+        let mut power = Power::new(
+            root.path().join("power.json"),
+            root.path().join("hypridle.conf"),
+            root.path().join("power.sqlite3"),
+        );
+        let saved: Saved = serde_json::from_value(json!({
+            "profile": "power-saver", "timeouts": {"screen": 600, "sleep": 1200}, "dim": true
+        }))
+        .unwrap();
+        power.persist(&saved).unwrap();
+        power.saved = Some(saved);
+        power.system["profile"] = json!("power-saver");
+        assert!(power.dimming());
+
+        power.dimmed = vec![("eDP-1".into(), 80, 56), ("LVDS-1".into(), 60, 42)];
+        power.manage_brightness("eDP-1", true, 80, 56).unwrap();
+        assert!(power.auto_managed.contains("eDP-1"));
+        assert_eq!(power.dimmed, [("LVDS-1".into(), 60, 42)]);
+        power.manage_brightness("eDP-1", false, 70, 49).unwrap();
+        power.manage_brightness("eDP-1", false, 100, 70).unwrap();
+        assert!(!power.auto_managed.contains("eDP-1"));
+        assert_eq!(
+            power.dimmed,
+            [("LVDS-1".into(), 60, 42), ("eDP-1".into(), 70, 49)]
+        );
+        let runtime: Runtime = serde_json::from_slice(
+            &std::fs::read(power.file.with_extension("runtime.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(runtime.dimmed, power.dimmed);
+
+        power.manage_brightness("eDP-1", true, 70, 49).unwrap();
+        power.system["profile"] = json!("balanced");
+        assert!(!power.dimming());
+        power.manage_brightness("eDP-1", false, 70, 49).unwrap();
+        assert_eq!(power.dimmed, [("LVDS-1".into(), 60, 42)]);
+    }
+}

@@ -1,5 +1,10 @@
 //! Refreshes display state as soon as Hyprland reports an output change.
-use crate::{signal, state::State};
+use crate::{
+    auto_brightness::{AutoBrightness, Event},
+    signal,
+    state::State,
+};
+use gio::glib::{Variant, variant::ToVariant};
 use remya_display::Hyprctl;
 use std::{
     io::{BufRead, BufReader},
@@ -45,14 +50,20 @@ pub fn watch_sound(state: Arc<Mutex<State>>, bus: gio::DBusConnection) {
     });
 }
 
-pub fn watch_backlight(state: Arc<Mutex<State>>, bus: gio::DBusConnection) -> std::io::Result<()> {
+pub fn watch_backlight(
+    state: Arc<Mutex<State>>,
+    bus: gio::DBusConnection,
+    automatic: AutoBrightness,
+) -> std::io::Result<()> {
     use gio::glib::{self, ControlFlow, IOCondition};
 
     let monitor = udev::MonitorBuilder::new()?
         .match_subsystem("backlight")?
         .listen()?;
     let sender = watch_changes(bus, "display-brightness", move || {
-        state.lock().unwrap().display.backlight_state()
+        let value = state.lock().unwrap().display.backlight_state();
+        automatic.send(Event::Backlight);
+        value
     });
     glib::source::unix_fd_add_local(monitor.as_raw_fd(), IOCondition::IN, move |_, condition| {
         if condition.intersects(IOCondition::ERR | IOCondition::HUP | IOCondition::NVAL) {
@@ -82,7 +93,7 @@ fn socket() -> Option<PathBuf> {
     )
 }
 
-pub fn watch(state: Arc<Mutex<State>>, bus: gio::DBusConnection) {
+pub fn watch(state: Arc<Mutex<State>>, bus: gio::DBusConnection, automatic: AutoBrightness) {
     thread::spawn(move || {
         loop {
             // Absent while Hyprland restarts; reconnect rather than ending the watch.
@@ -92,6 +103,17 @@ pub fn watch(state: Arc<Mutex<State>>, bus: gio::DBusConnection) {
             };
             for line in BufReader::new(stream).lines() {
                 let Ok(line) = line else { break };
+                if [
+                    "fullscreen>>",
+                    "workspace>>",
+                    "focusedmon>>",
+                    "closewindow>>",
+                ]
+                .iter()
+                .any(|event| line.starts_with(event))
+                {
+                    automatic.send(Event::Windows);
+                }
                 if !is_output_event(&line) {
                     continue;
                 }
@@ -103,6 +125,7 @@ pub fn watch(state: Arc<Mutex<State>>, bus: gio::DBusConnection) {
                 let mut background = state.requests.background.lock().unwrap();
                 let _ = background.refresh();
                 signal(&bus, "background", &background.state());
+                automatic.send(Event::Outputs);
             }
             thread::sleep(Duration::from_secs(1));
         }
@@ -140,6 +163,7 @@ pub fn watch_network(
 
 pub fn watch_power_sleep(
     state: Arc<Mutex<State>>,
+    automatic: AutoBrightness,
 ) -> Option<(gio::DBusConnection, gio::SignalSubscription)> {
     let bus = gio::bus_get_sync(gio::BusType::System, gio::Cancellable::NONE).ok()?;
     let id = bus.subscribe_to_signal(
@@ -151,9 +175,56 @@ pub fn watch_power_sleep(
         gio::DBusSignalFlags::NONE,
         move |signal| {
             if let Some((sleeping,)) = signal.parameters.get::<(bool,)>() {
+                automatic.send(Event::Sleep(sleeping));
                 state.lock().unwrap().power.sleep(sleeping);
             }
         },
     );
+    Some((bus, id))
+}
+
+pub fn watch_lid(
+    automatic: AutoBrightness,
+) -> Option<(gio::DBusConnection, gio::SignalSubscription)> {
+    const NAME: &str = "org.freedesktop.login1";
+    const PATH: &str = "/org/freedesktop/login1";
+    const MANAGER: &str = "org.freedesktop.login1.Manager";
+    const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+    let bus = gio::bus_get_sync(gio::BusType::System, gio::Cancellable::NONE).ok()?;
+    let handler = automatic.clone();
+    let id = bus.subscribe_to_signal(
+        Some(NAME),
+        Some(PROPERTIES),
+        Some("PropertiesChanged"),
+        Some(PATH),
+        Some(MANAGER),
+        gio::DBusSignalFlags::NONE,
+        move |signal| {
+            if let Some((_, changed, _)) = signal.parameters.get::<(
+                String,
+                std::collections::HashMap<String, Variant>,
+                Vec<String>,
+            )>() && let Some(closed) = changed.get("LidClosed").and_then(Variant::get::<bool>)
+            {
+                handler.send(Event::Lid(closed));
+            }
+        },
+    );
+    if let Ok(value) = bus.call_sync(
+        Some(NAME),
+        PATH,
+        PROPERTIES,
+        "Get",
+        Some(&(MANAGER, "LidClosed").to_variant()),
+        None,
+        gio::DBusCallFlags::NONE,
+        3000,
+        gio::Cancellable::NONE,
+    ) && let Some(closed) = value
+        .get::<(Variant,)>()
+        .and_then(|(value,)| value.get::<bool>())
+    {
+        automatic.send(Event::Lid(closed));
+    }
     Some((bus, id))
 }
