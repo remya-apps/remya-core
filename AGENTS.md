@@ -64,7 +64,7 @@
 - Avoid using the middle dot (`·`) as a separator in UI text unless it clearly suits the context. Use parentheses, spaces, or another natural separator where appropriate.
 - Resource use: Keep the CPU and memory footprint low; avoid unnecessary polling and heavy background watchers.
 - Libraries & refactoring: Prefer mature, well-maintained libraries over reinventing the wheel where appropriate. Refactor unreasonable existing abstractions or coupling proactively.
-- Delegation: Use subagents where appropriate during implementation. For backend implementation, invoke one or more Codex `sol-6.2` workers (medium or high effort) in parallel. Give Codex an explicit code design; Codex implements that design and does not make independent architectural or design decisions.
+- Delegation: Use subagents where appropriate during implementation.
 
 ### Source Length Check
 
