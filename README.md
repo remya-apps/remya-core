@@ -26,6 +26,8 @@ A system feature becomes managed after an explicit Manage call (including when i
 
 When a managed preference changes outside Remya, Core updates its saved copy on refresh if it can verify the new value. This does not write back to the system. Core preserves pending confirmations and failed writes. See [XDG layout](docs/xdg-layout.md), [public API](docs/public-api.md) and [app preferences](docs/app-preferences.md).
 
+[Automatic brightness](https://github.com/remya-apps/remya-core/blob/v0.6.0/docs/auto-brightness.md) adjusts each supported display independently. It is off by default. Core uses an ambient light sensor or a daylight estimate and only uses a camera if you select one.
+
 ## Installation
 
 Core provides the `top.remya.Core1` session D-Bus API and the
@@ -51,7 +53,7 @@ To install Core on its own, add the release as a flake input. Include
 `inputs.remya-core.nixosModules.default` in your NixOS module list and rebuild.
 
 ```nix
-inputs.remya-core.url = "tarball+https://github.com/remya-apps/remya-core/releases/download/v0.5.0/remya-core-0.5.0-nix-x86_64.tar.gz";
+inputs.remya-core.url = "tarball+https://github.com/remya-apps/remya-core/releases/download/v0.6.0/remya-core-0.6.0-nix-x86_64.tar.gz";
 ```
 
 The module installs the CLI, user service and D-Bus activation. Each Remya
@@ -60,12 +62,12 @@ system updates.
 
 ### Arch Linux (manual release archive)
 
-Download the Linux x86_64 archive and `SHA256SUMS` from [Core 0.5.0](https://github.com/remya-apps/remya-core/releases/tag/v0.5.0) into an empty directory.
+Download the Linux x86_64 archive and `SHA256SUMS` from [Core 0.6.0](https://github.com/remya-apps/remya-core/releases/tag/v0.6.0) into an empty directory.
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
-tar --zstd -xf ./remya_core-0.5.0-linux-x86_64.tar.zst
-cd ./remya_core-0.5.0-linux-x86_64
+tar --zstd -xf ./remya_core-0.6.0-linux-x86_64.tar.zst
+cd ./remya_core-0.6.0-linux-x86_64
 sudo python tool/install.py --privileged-helper
 python tool/install.py
 ```
@@ -73,7 +75,7 @@ python tool/install.py
 The administrator command installs the helper Settings uses for authorized
 system changes. Run it again when upgrading Core. The user installer adds the
 `remya` command, D-Bus activation and a user service that starts with the
-graphical session. The optional Arch updater setup script is available in the Core source tree. See [System updates](https://github.com/remya-apps/remya-core/blob/v0.5.0/docs/updates.md#system-setup) and
+graphical session. The optional Arch updater setup script is available in the Core source tree. See [System updates](https://github.com/remya-apps/remya-core/blob/v0.6.0/docs/updates.md#system-setup) and
 [build, installation and migration instructions](docs/xdg-layout.md).
 
 ## Development
