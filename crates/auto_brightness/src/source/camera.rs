@@ -30,6 +30,11 @@ const YUYV: FourCC = FourCC { repr: *b"YUYV" };
 const EQUIVALENT_LUX: f64 = 1500.0;
 const BRIGHTEST: f64 = crate::curve::KNOTS[7];
 const TIMEOUT: Duration = Duration::from_secs(3);
+const SETTLE_ROUNDS: usize = 4; // Automatic exposure needs about two seconds in the dark.
+// Automatic exposure reaches a mid tone in a lit room. One dark room read 44, and a
+// covered lens showed noise about 18 levels wide.
+const DARK_MEAN: f64 = 64.0;
+const SCENE_SPREAD: usize = 32;
 
 #[derive(Debug)]
 pub enum MeasureError {
@@ -320,20 +325,23 @@ type Histogram = [u64; 256];
 
 struct Image {
     mean: f64,
+    darkest: usize,
     percentile: usize,
     saturated: f64,
 }
 
 fn statistics(histogram: &Histogram) -> Image {
     let count = histogram.iter().sum::<u64>() as f64;
-    let mut cumulative = 0;
-    let percentile = histogram
-        .iter()
-        .position(|n| {
-            cumulative += n;
-            cumulative as f64 >= count * 0.99
-        })
-        .unwrap_or(255);
+    let level = |share: f64| {
+        let mut cumulative = 0;
+        histogram
+            .iter()
+            .position(|n| {
+                cumulative += n;
+                cumulative as f64 >= count * share
+            })
+            .unwrap_or(255)
+    };
     Image {
         mean: histogram
             .iter()
@@ -341,7 +349,8 @@ fn statistics(histogram: &Histogram) -> Image {
             .map(|(v, n)| v as f64 * *n as f64)
             .sum::<f64>()
             / count,
-        percentile,
+        darkest: level(0.01),
+        percentile: level(0.99),
         saturated: histogram[235..].iter().sum::<u64>() as f64 / count,
     }
 }
@@ -358,14 +367,45 @@ fn slope(pair: Pair, short: &Image, long: &Image) -> Result<f64, MeasureError> {
     Ok((difference / (pair.long - pair.short) as f64).max(0.0) * EQUIVALENT_LUX)
 }
 
-fn image(
-    device: &Device,
-    stream: &mut Stream<'_>,
-    exposure: i64,
-    expected: usize,
-) -> Result<Image, MeasureError> {
-    set(device, EXPOSURE, exposure)?;
-    for _ in 0..6 {
+fn private(device: &Device) -> bool {
+    device
+        .control(PRIVACY)
+        .is_ok_and(|control| control.value == Value::Boolean(true))
+}
+
+fn shows_scene(image: &Image) -> bool {
+    image.percentile - image.darkest >= SCENE_SPREAD
+}
+
+enum Look {
+    Dark,
+    Scene,
+    Nothing,
+}
+
+// Some firmware takes the dark image of a short manual exposure for a closed shutter and
+// keeps sending a placeholder afterwards, so look at the room before touching controls.
+// In deep darkness only the first frames after opening precede the placeholder.
+fn look(device: &Device, stream: &mut Stream<'_>, expected: usize) -> Result<Look, MeasureError> {
+    if saved(device, AUTO)?.1 == 1 {
+        return Ok(Look::Nothing);
+    }
+    let mut scene = shows_scene(&image(stream, 0, expected)?);
+    for _ in 0..SETTLE_ROUNDS {
+        let image = image(stream, 6, expected)?;
+        if private(device) {
+            break;
+        }
+        scene |= shows_scene(&image);
+        if image.mean >= DARK_MEAN {
+            return Ok(if scene { Look::Scene } else { Look::Nothing });
+        }
+    }
+    Ok(if scene { Look::Dark } else { Look::Nothing })
+}
+
+fn image(stream: &mut Stream<'_>, skip: usize, expected: usize) -> Result<Image, MeasureError> {
+    for _ in 0..skip {
         stream.next()?;
     }
     let mut histogram = [0; 256];
@@ -393,7 +433,7 @@ fn image(
     Ok(statistics(&histogram))
 }
 
-fn reading(camera: &Camera, stream: &mut Stream<'_>, format: Format) -> Result<f64, MeasureError> {
+fn reading(camera: &Camera, stream: &mut Stream<'_>, expected: usize) -> Result<f64, MeasureError> {
     let device = &camera.device;
     set(device, AUTO, 1)?;
     if let Some(gain) = &camera.gain {
@@ -403,10 +443,14 @@ fn reading(camera: &Camera, stream: &mut Stream<'_>, format: Format) -> Result<f
     let step = i64::try_from(camera.exposure.step).unwrap_or(0);
     let mut pair = pair(minimum, step, camera.exposure.maximum.min(320))
         .ok_or_else(|| MeasureError::Failed("The camera exposure range is too small".into()))?;
-    let expected = format.stride.max(format.width * 2) as usize * format.height as usize;
     loop {
-        let short = image(device, stream, pair.short, expected)?;
-        let long = image(device, stream, pair.long, expected)?;
+        set(device, EXPOSURE, pair.short)?;
+        let short = image(stream, 6, expected)?;
+        set(device, EXPOSURE, pair.long)?;
+        let long = image(stream, 6, expected)?;
+        if private(device) {
+            return Err(MeasureError::NoImage);
+        }
         if let Some(next) = smaller_pair(pair, minimum, step, long.saturated) {
             pair = next;
         } else {
@@ -430,9 +474,7 @@ fn measure_inner(recovery: &Path) -> Result<f64, MeasureError> {
     }
     let camera = find_camera(None)?;
     let device = &camera.device;
-    if let Ok(control) = device.control(PRIVACY)
-        && control.value == Value::Boolean(true)
-    {
+    if private(device) {
         return Err(MeasureError::NoImage);
     }
     let original = device.format()?;
@@ -445,14 +487,22 @@ fn measure_inner(recovery: &Path) -> Result<f64, MeasureError> {
             "The camera does not provide YUYV frames".into(),
         ));
     }
+    let expected = format.stride.max(format.width * 2) as usize * format.height as usize;
     let mut stream = Stream::with_buffers(device, Type::VideoCapture, 3)?;
     stream.set_timeout(TIMEOUT);
     let mut restore = None;
     let result = catch_unwind(AssertUnwindSafe(|| {
         let guard = restore.insert(RestoreControls::save(&camera, recovery)?);
-        stream.next()?;
+        let look = look(device, &mut stream, expected)?;
+        if matches!(look, Look::Dark) {
+            return Ok(0.0);
+        }
         guard.armed = true;
-        reading(&camera, &mut stream, format)
+        match reading(&camera, &mut stream, expected) {
+            // The room is visible, but too dim for the fixed exposures.
+            Err(MeasureError::NoImage) if matches!(look, Look::Scene) => Ok(0.0),
+            result => result,
+        }
     }))
     .map_err(|_| panic_error())
     .and_then(|result| result);
@@ -494,6 +544,18 @@ mod tests {
             slope(pair, &uniform(16), &uniform(16)),
             Err(MeasureError::NoImage)
         ));
+    }
+
+    #[test]
+    fn scene_differs_from_covered_lens() {
+        let image = |low: usize, high: usize| {
+            let mut histogram = [0; 256];
+            histogram[low] = 80;
+            histogram[high] = 20;
+            statistics(&histogram)
+        };
+        assert!(shows_scene(&image(28, 67)));
+        assert!(!shows_scene(&image(28, 46)));
     }
 
     #[test]

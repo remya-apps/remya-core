@@ -25,8 +25,11 @@ camera is used only when explicitly selected and automatic brightness is enabled
   Exposure times are reduced if the longer exposure saturates. This is an
   uncalibrated equivalent lux estimate. Camera measurements are scheduled
   every 1, 5, 15 or 30 minutes (default 5), and immediately on enable, source
-  change and resumption. A busy or covered camera leaves the previous level
-  unchanged and reports an error until the next successful reading.
+  change and resumption. Core first looks at the image under the camera's
+  automatic exposure: a visible scene that stays dark means a dark room (0 lux)
+  and skips the fixed exposures. A visible scene the fixed exposures cannot
+  measure is also 0 lux. A busy or covered camera leaves the previous
+  level unchanged and reports an error until the next successful reading.
 
 ## Brightness and manual adjustment
 
@@ -37,7 +40,8 @@ The curve interpolates in log(1 + lux), with these default brightness knots.
 | Brightness (%) | 10 | 17 | 25 | 40 | 55 | 70 | 85 | 100 |
 
 The first reading anchors a separate monotonic curve for each display
-description and light source to the current hardware brightness. Outputs
+description and light source to the current hardware brightness. A first
+reading below 1 lux uses the default curve instead, so a dark room dims at once. Outputs
 sharing a description include the connector name in their identity. Sensor
 changes below a roughly 20 percent step are ignored. Larger rises wait two
 seconds and falls five seconds before acceptance. Camera changes require a
@@ -91,7 +95,10 @@ control. Readings at least three seconds apart agreed within about five percent;
 a camera reopened before its two second autosuspend read about 30 percent lower,
 so the confirming reading waits five seconds. The measurement is uncalibrated and
 camera-specific image processing, scene composition and saturation can affect
-the estimate. A real ambient light sensor has yet to be verified. The daemon
+the estimate. On one HP camera the firmware mistook a dark room at fixed exposure
+for a closed shutter, reported privacy and kept sending a placeholder image,
+which is why a dark room is recognized under automatic exposure. A real ambient
+light sensor has yet to be verified. The daemon
 integration smoke script uses a fake SensorProxy on isolated session and system
 buses and prevents access to DDC/CI and real backlights.
 The crate's unit tests exercise the policy, curve, source calculations and

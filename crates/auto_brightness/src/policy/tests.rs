@@ -77,6 +77,25 @@ fn sensor_hysteresis_and_ramp() {
 }
 
 #[test]
+fn first_reading_in_the_dark_uses_the_default_curve() {
+    let mut c = Controller::new(
+        Config {
+            enabled: true,
+            ..Default::default()
+        },
+        Source::Camera,
+    );
+    c.displays(Duration::ZERO, vec![screen("a", Backend::Backlight)]);
+    c.reading(Duration::ZERO, 0.0);
+    let now = settle(&mut c, Duration::ZERO);
+    assert_eq!(c.outputs["a"].last, 10);
+    c.reading(now, 134.0);
+    c.reading(now + CONFIRM_DELAY, 134.0);
+    settle(&mut c, now + CONFIRM_DELAY);
+    assert_eq!(c.outputs["a"].last, 55);
+}
+
+#[test]
 fn manual_interruption_and_hold_expiry() {
     let mut c = controller(Source::Daylight, Backend::Backlight);
     c.reading(secs(1), 134.0);

@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::{
     Source,
-    curve::Curve,
+    curve::{Curve, DEFAULT, KNOTS},
     store::{Config, INTERVALS},
 };
 
@@ -244,6 +244,13 @@ impl Controller {
                 .as_ref()
                 .map_or_else(|| curve.percent(level), |hold| hold.value);
             output.target(self.now, base);
+        } else if level < KNOTS[0] {
+            // Below the curve, the current brightness says nothing about the light it suits.
+            config
+                .curves
+                .insert(self.source, Curve::anchored(level, DEFAULT[0]));
+            self.dirty = true;
+            output.target(self.now, DEFAULT[0]);
         } else {
             config.curves.insert(
                 self.source,
