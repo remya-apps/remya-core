@@ -504,16 +504,13 @@
             {
               "id": "auto-brightness.interval",
               "title": "Check every",
-              "type": "choice",
+              "type": "slider",
               "availability": "available",
               "reason": "Time between camera readings.",
-              "options": [
-                "1",
-                "5",
-                "15",
-                "30"
-              ],
-              "value": "5"
+              "value": 5.0,
+              "min": 1.0,
+              "max": 120.0,
+              "unit": "min"
             },
             {
               "id": "auto-brightness.output",

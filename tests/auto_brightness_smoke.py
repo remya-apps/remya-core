@@ -108,7 +108,7 @@ def available(state, source):
 
 
 def invalid_values():
-    for setting, value in [('enabled', 'yes'), ('source', 'invalid'), ('interval', '2'),
+    for setting, value in [('enabled', 'yes'), ('source', 'invalid'), ('interval', '0'),
                            ('interval', '05'),
                            ('output:nonexistent', 'true'), ('reset', 'false')]:
         assert 'InvalidArgument' in set_value(setting, value, ok=False)
@@ -153,8 +153,8 @@ def session(binary, root):
         assert tomllib.loads(config.read_text())['enabled']
         assert '(uint32 1,)' in control('Claims')
         assert state == _smoke.cli_call(cli, 'get', KEY)
-        assert set_value('interval', '15')['interval'] == 15
-        assert _smoke.cli_call(cli, 'get', f'{KEY}.interval')['value'] == '15'
+        assert set_value('interval', '7')['interval'] == 7
+        assert _smoke.cli_call(cli, 'get', f'{KEY}.interval')['value'] == '7'
         assert set_value('source', 'sensor')['source'] == 'sensor'
 
         control('Reading', 'vendor', '80')
@@ -182,7 +182,7 @@ def session(binary, root):
         assert not config.exists()
         _smoke.gdbus_call('Quit')
 
-    invalid = 'interval = 2\n'
+    invalid = 'interval = 0\n'
     config.write_text(invalid)
     with _smoke.managed_process([binary, '--debug-root', str(root)], env=env,
                                 stdout=subprocess.DEVNULL) as service:

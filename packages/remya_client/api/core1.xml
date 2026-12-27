@@ -17,7 +17,7 @@
        paused, error and outputs. Get auto-brightness.enabled|source|interval|output|reset
        wraps the corresponding value in catalog metadata.
        Set auto-brightness.enabled true|false, .source sensor|daylight|camera,
-       .interval 1|5|15|30, .output:<output> true|false, .reset reset.
+       .interval 1..120, .output:<output> true|false, .reset reset.
        Writes return state; Changed auto-brightness publishes updates. -->
   <!-- Airplane: Get airplane returns live derived radio state; Get/Set
        airplane.enabled and airplane.wifi accept boolean strings. Set airplane.enabled

@@ -10,7 +10,7 @@ const usage = '''Usage: remya <command> [arguments]
   set <setting-id> <value|->           Apply an available setting; - reads the value from stdin
   set auto-brightness.enabled <true|false>  Enable automatic brightness
   set auto-brightness.source <sensor|daylight|camera>  Select the light source
-  set auto-brightness.interval <1|5|15|30>  Camera sampling interval in minutes
+  set auto-brightness.interval <1-120>  Camera sampling interval in minutes
   set auto-brightness.output:<output> <true|false>  Include an output
   set auto-brightness.reset reset      Clear learned brightness
   get google-account                   Read the shared Google account status

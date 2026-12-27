@@ -409,7 +409,14 @@ impl Engine {
                 if self.active() && self.source == Some(Source::Camera) && self.accept_measurement {
                     match result {
                         Ok(level) => self.reading(level),
-                        Err(error) => self.error = Some(error.to_string()),
+                        Err(error) => {
+                            // Repeating this would only blink the camera light. The end of
+                            // a pause samples again.
+                            if matches!(error, camera::MeasureError::NoImage) {
+                                self.sample_at = None;
+                            }
+                            self.error = Some(error.to_string());
+                        }
                     }
                 }
             }
@@ -475,7 +482,7 @@ impl Engine {
                     .filter(|interval| {
                         INTERVALS.contains(interval) && interval.to_string() == value
                     })
-                    .ok_or("InvalidArgument:Expected 1, 5, 15 or 30 minutes")?;
+                    .ok_or("InvalidArgument:Expected 1 to 120 minutes")?;
                 self.controller.set_interval(interval);
                 if self.source == Some(Source::Camera) && self.read_at.is_some() {
                     self.sample_at =

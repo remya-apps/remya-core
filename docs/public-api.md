@@ -1392,7 +1392,7 @@ Each Set returns the complete state. Use the literal values below.
 | --- | --- |
 | `auto-brightness.enabled` | `true` or `false` |
 | `auto-brightness.source` | `sensor`, `daylight`, or `camera` |
-| `auto-brightness.interval` | `1`, `5`, `15`, or `30` |
+| `auto-brightness.interval` | Whole minutes from `1` to `120` |
 | `auto-brightness.output:<output>` | `true` or `false` |
 | `auto-brightness.reset` | `reset` |
 

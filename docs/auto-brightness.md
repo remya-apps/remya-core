@@ -24,12 +24,15 @@ camera is used only when explicitly selected and automatic brightness is enabled
   difference estimates the light while cancelling an additive image offset.
   Exposure times are reduced if the longer exposure saturates. This is an
   uncalibrated equivalent lux estimate. Camera measurements are scheduled
-  every 1, 5, 15 or 30 minutes (default 5), and immediately on enable, source
+  every 1 to 120 minutes (default 5), and immediately on enable, source
   change and resumption. Core first looks at the image under the camera's
   automatic exposure: a visible scene that stays dark means a dark room (0 lux)
   and skips the fixed exposures. A visible scene the fixed exposures cannot
   measure is also 0 lux. A busy or covered camera leaves the previous
-  level unchanged and reports an error until the next successful reading.
+  level unchanged and reports an error until the next successful reading. A
+  camera that reports a closed privacy switch while idle is not started. Others
+  reveal it only while streaming, so scheduled measurements stop after a covered
+  one until a pause ends or automatic brightness is enabled again.
 
 ## Brightness and manual adjustment
 
@@ -97,7 +100,8 @@ so the confirming reading waits five seconds. The measurement is uncalibrated an
 camera-specific image processing, scene composition and saturation can affect
 the estimate. On one HP camera the firmware mistook a dark room at fixed exposure
 for a closed shutter, reported privacy and kept sending a placeholder image,
-which is why a dark room is recognized under automatic exposure. A real ambient
+which is why a dark room is recognized under automatic exposure. The same camera
+reports its closed shutter only while streaming and always reads as open when idle. A real ambient
 light sensor has yet to be verified. The daemon
 integration smoke script uses a fake SensorProxy on isolated session and system
 buses and prevents access to DDC/CI and real backlights.

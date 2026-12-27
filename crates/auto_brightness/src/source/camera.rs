@@ -39,6 +39,9 @@ const SCENE_SPREAD: usize = 32;
 #[derive(Debug)]
 pub enum MeasureError {
     Busy,
+    /// The camera reports a closed shutter without streaming.
+    Private,
+    /// Only streaming, which turns on the camera light, showed that nothing is visible.
     NoImage,
     Failed(String),
 }
@@ -47,7 +50,8 @@ impl fmt::Display for MeasureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Busy => "The camera is in use",
-            Self::NoImage => "The camera is covered or its privacy switch is on",
+            Self::Private => "The camera's privacy switch is on",
+            Self::NoImage => "The camera is covered. Checks again when the screens turn on",
             Self::Failed(message) => message,
         })
     }
@@ -475,7 +479,7 @@ fn measure_inner(recovery: &Path) -> Result<f64, MeasureError> {
     let camera = find_camera(None)?;
     let device = &camera.device;
     if private(device) {
-        return Err(MeasureError::NoImage);
+        return Err(MeasureError::Private);
     }
     let original = device.format()?;
     let mut wanted = original;

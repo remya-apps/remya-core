@@ -1,10 +1,10 @@
-use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
+use std::{collections::BTreeMap, fs, io::ErrorKind, ops::RangeInclusive, path::Path};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{Source, curve::Curve};
 
-pub const INTERVALS: [u32; 4] = [1, 5, 15, 30];
+pub const INTERVALS: RangeInclusive<u32> = 1..=120; // Minutes.
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -112,7 +112,8 @@ mod tests {
         fs::write(&path, "").unwrap();
         assert_eq!(Config::load(&path).unwrap(), Some(Config::default()));
         for invalid in [
-            "interval = 2",
+            "interval = 0",
+            "interval = 121",
             "unknown = true",
             "[displays.screen.curves.sensor]\nanchor = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]\nlearned = [8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0]",
         ] {
