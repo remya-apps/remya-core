@@ -6,26 +6,27 @@ import 'package:material_ui/material_ui.dart';
 import 'package:remya_client/settings_contract.dart';
 
 import '../font_picker.dart';
+import '../l10n.dart';
 import 'buttons.dart';
 import 'surfaces.dart';
 
 /// The label, default list and fontconfig patterns offered first for each of
 /// [typographySettingIds].
-const _kinds = {
+Map<String, (String, List<String>, List<String>)> get _kinds => {
   displayFontsSettingId: (
-    'Display fonts',
+    l10n.displayFonts,
     TypographyConfig.defaultDisplay,
-    <String>[],
+    const <String>[],
   ),
   monospaceFontsSettingId: (
-    'Monospace fonts',
+    l10n.monospaceFonts,
     TypographyConfig.defaultMonospace,
-    [':spacing=100', ':spacing=90'],
+    const [':spacing=100', ':spacing=90'],
   ),
   emojiFontsSettingId: (
-    'Emoji fonts',
+    l10n.emojiFonts,
     TypographyConfig.defaultEmoji,
-    [':charset=1f600'],
+    const [':charset=1f600'],
   ),
 };
 
@@ -75,7 +76,7 @@ class _RemyaTypographySettingsState extends State<RemyaTypographySettings> {
       _config.value = config;
     } catch (error) {
       if (!mounted || revision != _readRevision) return;
-      setState(() => _error = 'Could not read the fonts. $error');
+      setState(() => _error = l10n.couldNotReadTheFonts(error: error));
     }
   }
 
@@ -100,7 +101,7 @@ class _RemyaTypographySettingsState extends State<RemyaTypographySettings> {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: _config,
     builder: (context, config, _) => SettingsSection(
-      title: 'Fonts',
+      title: l10n.fonts,
       children: [
         if (_error case final message?)
           SettingsErrorCard(message: message, onRetry: _reload),
@@ -179,7 +180,9 @@ class _FamiliesDialogState extends State<_FamiliesDialog> {
     try {
       await widget.onSave(families);
     } catch (error) {
-      if (mounted) setState(() => _error = 'Could not save the fonts. $error');
+      if (mounted) {
+        setState(() => _error = l10n.couldNotSaveTheFonts(error: error));
+      }
     }
     if (mounted) setState(() => _saving = false);
   }
@@ -232,7 +235,7 @@ class _FamiliesDialogState extends State<_FamiliesDialog> {
                     child: SettingsButton(
                       key: const ValueKey('add-font'),
                       icon: const Icon(Icons.add_rounded),
-                      label: 'Add font',
+                      label: l10n.addFont,
                       onPressed:
                           _saving || families.length >= typographyFamiliesMax
                           ? null
@@ -248,11 +251,11 @@ class _FamiliesDialogState extends State<_FamiliesDialog> {
               onPressed: _saving || listEquals(families, defaults)
                   ? null
                   : () => unawaited(_save(const [])),
-              child: const Text('Reset'),
+              child: Text(l10n.reset),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Done'),
+              child: Text(l10n.done),
             ),
           ],
         );
@@ -275,13 +278,13 @@ class _FamiliesDialogState extends State<_FamiliesDialog> {
         child: const Icon(Icons.drag_indicator_rounded),
       ),
       title: Text(remyaFontLabel(family)),
-      subtitle: missing ? const Text('Not installed') : null,
+      subtitle: missing ? Text(l10n.notInstalled) : null,
       trailing: Row(
         mainAxisSize: .min,
         children: [
           if (index > 0)
             IconButton(
-              tooltip: 'Move up',
+              tooltip: l10n.moveUp,
               onPressed: _saving
                   ? null
                   : () => unawaited(
@@ -294,7 +297,7 @@ class _FamiliesDialogState extends State<_FamiliesDialog> {
               icon: const Icon(Icons.arrow_upward_rounded),
             ),
           IconButton(
-            tooltip: 'Remove',
+            tooltip: l10n.remove,
             // An empty list would silently become the default.
             onPressed: _saving || families.length == 1
                 ? null

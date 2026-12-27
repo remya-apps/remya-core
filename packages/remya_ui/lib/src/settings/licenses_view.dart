@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import 'navigation.dart';
 import 'surfaces.dart';
 
@@ -42,14 +43,14 @@ class _LicensesViewState extends State<RemyaLicensesView> {
     future: _licenses,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
-        return const Center(child: Text('Unable to load licenses.'));
+        return Center(child: Text(l10n.unableToLoadLicenses));
       }
       if (!snapshot.hasData) {
         return const Align(alignment: .topCenter, child: RemyaLoadingBar());
       }
       final packages = snapshot.data!;
       if (packages.isEmpty) {
-        return const Center(child: Text('No licenses found.'));
+        return Center(child: Text(l10n.noLicensesFound));
       }
       final selected = _selected ?? packages.keys.first;
       final names = packages.keys.toList();

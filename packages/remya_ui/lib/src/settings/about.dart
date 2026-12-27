@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import 'surfaces.dart';
 
 /// The centered application identity at the top of an About page.
@@ -70,9 +71,9 @@ class RemyaAboutLinks extends StatelessWidget {
       // The desktop opener may be missing or unavailable.
     }
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to open the repository.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.unableToOpenTheRepository)));
     }
   }
 
@@ -83,7 +84,7 @@ class RemyaAboutLinks extends StatelessWidget {
       SettingsLinkRow(
         key: const ValueKey('about-repository'),
         icon: Icons.code_rounded,
-        title: 'Repository',
+        title: l10n.repository,
         subtitle: repository,
         external: true,
         onTap: () => _open(context),
@@ -91,13 +92,13 @@ class RemyaAboutLinks extends StatelessWidget {
       SettingsLinkRow(
         key: const ValueKey('about-licenses'),
         icon: Icons.description_outlined,
-        title: 'Third-party licenses',
-        subtitle: 'View licenses for Flutter and dependencies',
+        title: l10n.thirdPartyLicenses,
+        subtitle: l10n.viewLicensesForFlutterAndDependencies,
         onTap: onLicenses,
       ),
       SettingsLinkRow(
         icon: Icons.policy_outlined,
-        title: 'Project license',
+        title: l10n.projectLicense,
         subtitle: license,
       ),
     ]),

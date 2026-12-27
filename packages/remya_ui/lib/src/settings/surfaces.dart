@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import 'row_layout.dart';
 
 ButtonStyle destructiveFilledButtonStyle(BuildContext context) {
@@ -121,14 +122,15 @@ class SettingsErrorCard extends StatelessWidget {
     super.key,
     required this.message,
     this.onRetry,
-    this.actionLabel = 'Retry',
+    this.actionLabel = '',
   });
   final String message;
 
   /// Null while a retry cannot start, such as during another operation.
   final VoidCallback? onRetry;
 
-  /// Null shows the message alone, for errors with no action to offer.
+  /// Empty shows "Retry". Null shows the message alone, for errors with no
+  /// action to offer.
   final String? actionLabel;
 
   @override
@@ -152,7 +154,7 @@ class SettingsErrorCard extends StatelessWidget {
             final label? => TextButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded),
-              label: Text(label),
+              label: Text(label.isEmpty ? l10n.retry : label),
             ),
             null => const SizedBox.shrink(),
           },
@@ -168,7 +170,7 @@ class AdvancedSection extends StatelessWidget {
     super.key,
     required this.storageKey,
     required this.child,
-    this.title = 'Advanced',
+    this.title,
     this.initiallyExpanded = false,
     this.subtitle,
     this.icon = Icons.tune_rounded,
@@ -176,7 +178,9 @@ class AdvancedSection extends StatelessWidget {
   final Key storageKey;
   final bool initiallyExpanded;
   final Widget child;
-  final String title;
+
+  /// Defaults to "Advanced".
+  final String? title;
   final String? subtitle;
   final IconData icon;
 
@@ -207,7 +211,10 @@ class AdvancedSection extends StatelessWidget {
             ),
             child: Icon(icon, size: 20, color: colors.onSecondaryContainer),
           ),
-          title: Text(title, style: Theme.of(context).textTheme.titleMedium),
+          title: Text(
+            title ?? l10n.advanced,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           subtitle: subtitle == null ? null : Text(subtitle!),
           children: [
             const Divider(height: 1, indent: 20, endIndent: 20),

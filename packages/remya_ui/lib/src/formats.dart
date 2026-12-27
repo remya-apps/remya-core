@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:remya_client/settings_contract.dart';
 
+import 'l10n.dart';
+
 // The local symbol data is installed synchronously; the future is a formality.
 final _symbolsReady = initializeDateFormatting();
 
@@ -179,7 +181,7 @@ class RemyaFormatsController extends ChangeNotifier {
       final value = await _client.call('Get', ['formats']);
       _apply(() => value);
     } catch (failure) {
-      _fail('Could not read time and date formats: $failure');
+      _fail(l10n.couldNotReadTimeAndDateFormats(failure: failure));
     }
     if (!loaded && !_disposed) {
       loaded = true;
@@ -197,7 +199,7 @@ class RemyaFormatsController extends ChangeNotifier {
       final saved = await _client.call('Set', [id, value]);
       _apply(() => saved);
     } catch (failure) {
-      saveError = 'Could not save time and date formats: $failure';
+      saveError = l10n.couldNotSaveTimeAndDateFormats(failure: failure);
     }
     saving = false;
     if (!_disposed) notifyListeners();
@@ -214,7 +216,7 @@ class RemyaFormatsController extends ChangeNotifier {
       error = null;
       if (changed) notifyListeners();
     } on FormatException catch (failure) {
-      _fail('Invalid time and date formats: ${failure.message}');
+      _fail(l10n.invalidTimeAndDateFormats(message: failure.message));
     }
   }
 

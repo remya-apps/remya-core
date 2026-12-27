@@ -1,0 +1,350 @@
+{
+  "@@locale": "en",
+  "sans": "Sans",
+  "serif": "Serif",
+  "monospace": "Monospace",
+  "font": "Font",
+  "searchFonts": "Search fonts",
+  "noMatchingFonts": "No matching fonts",
+  "systemFontsCouldNotBeLoaded": "System fonts could not be loaded",
+  "cancel": "Cancel",
+  "noLatinLetters": "No Latin letters",
+  "couldNotReadTimeAndDateFormats": "Could not read time and date formats: {failure}",
+  "@couldNotReadTimeAndDateFormats": {
+    "placeholders": {
+      "failure": {
+        "type": "Object"
+      }
+    }
+  },
+  "couldNotSaveTimeAndDateFormats": "Could not save time and date formats: {failure}",
+  "@couldNotSaveTimeAndDateFormats": {
+    "placeholders": {
+      "failure": {
+        "type": "Object"
+      }
+    }
+  },
+  "invalidTimeAndDateFormats": "Invalid time and date formats: {message}",
+  "@invalidTimeAndDateFormats": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  },
+  "justNow": "just now",
+  "minAgo": "{minutes} min ago",
+  "@minAgo": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "hAgo": "{hours} h ago",
+  "@hAgo": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "yesterday": "yesterday",
+  "daysAgo": "{days, plural, =1{{days} day ago} other{{days} days ago}}",
+  "@daysAgo": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "lastWeek": "last week",
+  "itemCount": "{count, plural, =1{1 item} other{{count} items}}",
+  "@itemCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "itemCountOrMore": "{count, plural, other{{count}+ items}}",
+  "@itemCountOrMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "emptyFolder": "Empty folder",
+  "place": "Place",
+  "folder": "Folder",
+  "executable": "{mime} (executable)",
+  "@executable": {
+    "placeholders": {
+      "mime": {
+        "type": "String"
+      }
+    }
+  },
+  "symbolicLink": "Symbolic link",
+  "executableFile": "Executable file",
+  "file": "File",
+  "type": "Type",
+  "size": "Size",
+  "modified": "Modified",
+  "hidden": "Hidden",
+  "yes": "Yes",
+  "loadingPreview": "Loading preview",
+  "empty": "Empty",
+  "lineCount": "{count, plural, =1{1 line} other{{count} lines}}",
+  "@lineCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "lineRange": "Lines {start}–{end}",
+  "@lineRange": {
+    "placeholders": {
+      "start": {
+        "type": "Object"
+      },
+      "end": {
+        "type": "Object"
+      }
+    }
+  },
+  "lineNumber": "Line {number}",
+  "@lineNumber": {
+    "placeholders": {
+      "number": {
+        "type": "Object"
+      }
+    }
+  },
+  "emptyFile": "Empty file",
+  "image": "Image",
+  "imagePreviewExceeds4MibLimit": "Image preview exceeds 4 MiB limit",
+  "imagePreviewUnavailable": "Image preview unavailable",
+  "moreCount": "+{count} more",
+  "@moreCount": {
+    "placeholders": {
+      "count": {
+        "type": "Object"
+      }
+    }
+  },
+  "moreItems": "More items…",
+  "moreLines": "{count, plural, =1{+1 more line} other{+{count} more lines}}",
+  "@moreLines": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unableToOpenTheRepository": "Unable to open the repository.",
+  "repository": "Repository",
+  "thirdPartyLicenses": "Third-party licenses",
+  "viewLicensesForFlutterAndDependencies": "View licenses for Flutter and dependencies",
+  "projectLicense": "Project license",
+  "unableToSelectAvatar": "Unable to select avatar: {error}",
+  "@unableToSelectAvatar": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "changeAvatar": "Change avatar",
+  "sharedAcrossRemyaApps": "Shared across Remy'a apps.",
+  "savedAccountAvatar": "Saved account avatar",
+  "unableToReadSavedAvatar": "Unable to read saved avatar: {error}",
+  "@unableToReadSavedAvatar": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "accountAvatar": "Account avatar",
+  "unableToLoadImage": "Unable to load image: {error}",
+  "@unableToLoadImage": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "cropAvatar": "Crop avatar",
+  "dragToRepositionPinchScrollOrUse": "Drag to reposition. Pinch, scroll or use the slider to zoom.",
+  "saveAvatar": "Save avatar",
+  "couldNotReadTheCodeThemes": "Could not read the code themes. {error}",
+  "@couldNotReadTheCodeThemes": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "couldNotUseThisTheme": "Could not use this theme. {error}",
+  "@couldNotUseThisTheme": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "codeThemes": "Code themes",
+  "lightCodeTheme": "Light code theme",
+  "darkCodeTheme": "Dark code theme",
+  "custom": "Custom",
+  "notDownloadedCodeShowsMaterialColors": "Not downloaded. Code shows Material colors.",
+  "couldNotReadTheThemeFile": "Could not read the theme file.",
+  "download": "Download",
+  "enterAnHttpsUrl": "Enter an https:// URL",
+  "themeUrl": "Theme URL",
+  "aVsCodeThemeJsonOrTextmate": "A VS Code theme (.json) or TextMate theme (.tmTheme)",
+  "light": "Light",
+  "dark": "Dark",
+  "timeAndDateFormats": "Time and date formats",
+  "appliesToAllApps": "Changes apply to all Remy'a apps.",
+  "retry": "Retry",
+  "monday": "Monday",
+  "sunday": "Sunday",
+  "saturday": "Saturday",
+  "regionalFormat": "Regional format ({value})",
+  "@regionalFormat": {
+    "placeholders": {
+      "value": {
+        "type": "Object"
+      }
+    }
+  },
+  "timeFormat": "Time format",
+  "n24Hour": "24-hour",
+  "n12Hour": "12-hour",
+  "firstDayOfWeek": "First day of week",
+  "shortDate": "Short date",
+  "patternOf": "{label} pattern",
+  "@patternOf": {
+    "placeholders": {
+      "label": {
+        "type": "Object"
+      }
+    }
+  },
+  "preview": "Preview: {preview}",
+  "@preview": {
+    "placeholders": {
+      "preview": {
+        "type": "String"
+      }
+    }
+  },
+  "patternSyntaxUnicodeUts35": "Pattern syntax: Unicode UTS #35",
+  "unableToLoadLicenses": "Unable to load licenses.",
+  "noLicensesFound": "No licenses found.",
+  "materialTheme": "Material theme",
+  "couldNotReadTheMaterialTheme": "Could not read the Material theme. {error}",
+  "@couldNotReadTheMaterialTheme": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "couldNotSaveTheMaterialTheme": "Could not save the Material theme. {error}",
+  "@couldNotSaveTheMaterialTheme": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "accentColor": "Accent color",
+  "shades": "Shades",
+  "colors": "Colors",
+  "couldNotSampleTheBackgroundTheLast": "Could not sample the background. The last color is kept. {error}",
+  "@couldNotSampleTheBackgroundTheLast": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "themeMode": "Theme mode",
+  "accentColorSource": "Accent color source",
+  "fromBackground": "From background",
+  "chooseColor": "Choose color",
+  "materialStyleVariant": "Material style variant",
+  "tonalSpot": "Tonal spot",
+  "fidelity": "Fidelity",
+  "monochrome": "Monochrome",
+  "neutral": "Neutral",
+  "vibrant": "Vibrant",
+  "expressive": "Expressive",
+  "content": "Content",
+  "rainbow": "Rainbow",
+  "fruitSalad": "Fruit salad",
+  "contrast": "Contrast",
+  "standard": "Standard",
+  "medium": "Medium",
+  "high": "High",
+  "loading": "Loading",
+  "connections": "Connections",
+  "personalization": "Personalization",
+  "deviceSystem": "Device & system",
+  "accountsPrivacy": "Accounts & privacy",
+  "languageAccessibility": "Language & accessibility",
+  "findASetting": "Find a setting",
+  "clearSearch": "Clear search",
+  "back": "Back",
+  "decrease": "Decrease",
+  "increase": "Increase",
+  "advanced": "Advanced",
+  "close": "Close",
+  "displayFonts": "Display fonts",
+  "monospaceFonts": "Monospace fonts",
+  "emojiFonts": "Emoji fonts",
+  "couldNotReadTheFonts": "Could not read the fonts. {error}",
+  "@couldNotReadTheFonts": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "fonts": "Fonts",
+  "couldNotSaveTheFonts": "Could not save the fonts. {error}",
+  "@couldNotSaveTheFonts": {
+    "placeholders": {
+      "error": {
+        "type": "Object"
+      }
+    }
+  },
+  "addFont": "Add font",
+  "reset": "Reset",
+  "done": "Done",
+  "notInstalled": "Not installed",
+  "moveUp": "Move up",
+  "remove": "Remove",
+  "settingsServiceError": "Settings service error",
+  "language": "Language",
+  "systemLanguage": "System language",
+  "languageError": "Could not change the language: {error}",
+  "@languageError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "images": "Images",
+  "@images": {
+    "description": "File type filter in a file chooser"
+  }
+}

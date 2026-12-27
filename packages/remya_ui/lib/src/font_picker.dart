@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'l10n.dart';
+
 /// Installed font families, read through fontconfig.
 typedef RemyaSystemFonts = ({
   List<String> families,
@@ -16,10 +18,10 @@ typedef RemyaSystemFonts = ({
   Set<String> preferred,
 });
 
-const _genericFonts = {
-  'sans-serif': 'Sans',
-  'serif': 'Serif',
-  'monospace': 'Monospace',
+Map<String, String> get _genericFonts => {
+  'sans-serif': l10n.sans,
+  'serif': l10n.serif,
+  'monospace': l10n.monospace,
 };
 
 /// The name shown for a family.
@@ -122,7 +124,7 @@ class _FontPickerState extends State<_FontPicker> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Font'),
+    title: Text(l10n.font),
     content: SizedBox(
       width: 380,
       height: 380,
@@ -131,7 +133,7 @@ class _FontPickerState extends State<_FontPicker> {
         children: [
           TextField(
             autofocus: true,
-            decoration: const InputDecoration(labelText: 'Search fonts'),
+            decoration: InputDecoration(labelText: l10n.searchFonts),
             onChanged: (value) => setState(() {
               _query = value.trim().toLowerCase();
             }),
@@ -146,7 +148,7 @@ class _FontPickerState extends State<_FontPicker> {
                 final fonts = snapshot.data;
                 final options = _options(fonts);
                 if (options.isEmpty && !snapshot.hasError) {
-                  return const Center(child: Text('No matching fonts'));
+                  return Center(child: Text(l10n.noMatchingFonts));
                 }
                 return ListView.builder(
                   // A fixed extent lets long jumps skip the rows in between.
@@ -154,8 +156,8 @@ class _FontPickerState extends State<_FontPicker> {
                   itemCount: options.length + (snapshot.hasError ? 1 : 0),
                   itemBuilder: (context, index) {
                     if (index == options.length) {
-                      return const ListTile(
-                        title: Text('System fonts could not be loaded'),
+                      return ListTile(
+                        title: Text(l10n.systemFontsCouldNotBeLoaded),
                       );
                     }
                     final family = options[index];
@@ -178,7 +180,7 @@ class _FontPickerState extends State<_FontPicker> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(l10n.cancel),
       ),
     ],
   );
@@ -266,7 +268,7 @@ class _FontRowState extends State<_FontRow> {
         style: widget.latin ? preview : null,
         strutStyle: strut,
       ),
-      trailing: widget.latin ? null : const Text('No Latin letters'),
+      trailing: widget.latin ? null : Text(l10n.noLatinLetters),
       selected: widget.selected,
       onTap: widget.onTap,
     );

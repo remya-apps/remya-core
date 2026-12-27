@@ -21,6 +21,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 flutter:
+  generate: true
   assets:
     - assets/ai_providers/
     - assets/licenses/lobe-icons.txt

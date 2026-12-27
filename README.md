@@ -19,7 +19,7 @@ Shared backend for the Remya applications on Hyprland/Linux: [Bar](https://githu
 | Tier   | Owner                                                     | Location                                     |
 | ------ | --------------------------------------------------------- | -------------------------------------------- |
 | System | feature crates in `crates/`                               | `$XDG_CONFIG_HOME/remya/system/`             |
-| Shared | theme, fonts, time and date formats, accent, AI providers | `$XDG_CONFIG_HOME/remya/shared/`             |
+| Shared | theme, fonts, language, formats, accent, AI providers  | `$XDG_CONFIG_HOME/remya/shared/`             |
 | App    | each app's registration in `remya/apps/<id>.json`         | `$XDG_CONFIG_HOME/remya/<app>/settings.toml` |
 
 A system feature becomes managed after an explicit Manage call (including when its page opens in Settings), a successful Set, or a successful Resolve. Installing Bar alone leaves system settings unmanaged.

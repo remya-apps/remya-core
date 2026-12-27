@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import 'surfaces.dart';
 
 /// A slider that previews while dragging and commits once on release.
@@ -184,7 +185,7 @@ class _SettingsNumberFieldState extends State<SettingsNumberField> {
         mainAxisSize: .min,
         children: [
           IconButton(
-            tooltip: 'Decrease',
+            tooltip: l10n.decrease,
             onPressed: enabled && _shown > widget.min ? () => _step(-1) : null,
             icon: const Icon(Icons.remove_rounded),
           ),
@@ -213,7 +214,7 @@ class _SettingsNumberFieldState extends State<SettingsNumberField> {
             ),
           ),
           IconButton(
-            tooltip: 'Increase',
+            tooltip: l10n.increase,
             onPressed: enabled && _shown < widget.max ? () => _step(1) : null,
             icon: const Icon(Icons.add_rounded),
           ),

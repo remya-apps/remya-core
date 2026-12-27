@@ -469,6 +469,12 @@ def theme_checks():
     assert custom['date_format'] == 'custom' and custom['date_pattern'] == "yyyy-MM-dd 'W'"
     assert 'InvalidArgument' in cli('set', 'formats.time-pattern', 'HH:mm T', ok=False)
     assert cli('get', 'formats') == dbus('Get', 'formats')
+    assert cli('get', 'interface')['interface'] == {'language': 'system'}
+    language = cli('set', 'interface.language', 'zh-Hans')
+    assert language == dbus('Get', 'interface')
+    assert dbus('Get', 'interface.language')['value'] == 'zh-Hans'
+    assert 'InvalidArgument' in cli('set', 'interface.language', 'zh_CN', ok=False)
+    assert dbus('Set', 'interface.language', 'system')['interface']['language'] == 'system'
     typography = cli('get', 'typography')
     assert typography == dbus('Get', 'typography')
     fonts = '["Maple Mono", "霞鹜文楷"]'

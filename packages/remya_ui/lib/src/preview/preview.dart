@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:remya_client/settings_contract.dart';
 
 import '../fonts.dart';
+import '../l10n.dart';
 import 'code_highlighter.dart';
 
 TextStyle remyaPreviewMono(BuildContext context) =>
@@ -137,7 +138,7 @@ class RemyaPreviewCode extends StatelessWidget {
             theme,
           ),
         if (showRemainder && lines.length > _shownLines)
-          Text('+${lines.length - _shownLines} more lines'),
+          Text(l10n.moreLines(count: lines.length - _shownLines)),
       ],
     );
     // The card itself takes the theme background, so callers never nest it.

@@ -7,6 +7,8 @@ import 'package:remya_client/settings_contract.dart';
 
 import '../fonts.dart';
 import '../formats.dart';
+import '../l10n.dart';
+import '../language.dart';
 import 'choices.dart';
 import 'navigation.dart';
 import 'scaffold.dart';
@@ -18,7 +20,7 @@ const remyaFormatsPageId = 'formats';
 RemyaSettingsPage remyaFormatsPage({SettingsClient? client}) =>
     RemyaSettingsPage(
       id: remyaFormatsPageId,
-      title: 'Time and date formats',
+      title: l10n.timeAndDateFormats,
       icon: Icons.schedule_rounded,
       category: .preferences,
       builder: (_) => RemyaFormatSettings(client: client),
@@ -63,7 +65,7 @@ class _RemyaFormatSettingsState extends State<RemyaFormatSettings> {
       crossAxisAlignment: .stretch,
       spacing: 12,
       children: [
-        const Text('Changes apply to all Remy\'a apps.'),
+        Text(l10n.appliesToAllApps),
         RemyaFormatsErrorCard(_controller),
         if (!_controller.loaded)
           const RemyaLoadingBar()
@@ -92,7 +94,7 @@ class RemyaFormatsErrorCard extends StatelessWidget {
     builder: (context, _) => switch (controller.error ?? controller.saveError) {
       final message? => SettingsErrorCard(
         message: message,
-        actionLabel: controller.error == null ? null : 'Retry',
+        actionLabel: controller.error == null ? null : l10n.retry,
         onRetry: controller.saving ? null : controller.reload,
       ),
       null => const SizedBox.shrink(),
@@ -134,46 +136,45 @@ class _RemyaFormatRowState extends State<RemyaFormatRow> {
       RemyaFormats only(FormatsConfig config) =>
           RemyaFormats(config, locale: formats.locale);
       final regional = only(const FormatsConfig());
-      const weekdays = {
-        DateTime.monday: 'Monday',
-        DateTime.sunday: 'Sunday',
-        DateTime.saturday: 'Saturday',
+      final weekdays = {
+        DateTime.monday: l10n.monday,
+        DateTime.sunday: l10n.sunday,
+        DateTime.saturday: l10n.saturday,
       };
-      String locale(String value) => 'Regional format ($value)';
+      String locale(String value) => l10n.regionalFormat(value: value);
       final (label, description, choices) = switch (id) {
         timeFormatSettingId => (
-          'Time format',
+          l10n.timeFormat,
           formats.time(now),
           {
-            'system': locale(regional.use24Hour ? '24-hour' : '12-hour'),
-            '12h': '12-hour',
-            '24h': '24-hour',
-            'custom': 'Custom',
+            'system': locale(regional.use24Hour ? l10n.n24Hour : l10n.n12Hour),
+            '12h': l10n.n12Hour,
+            '24h': l10n.n24Hour,
+            'custom': l10n.custom,
           },
         ),
         firstWeekdaySettingId => (
-          'First day of week',
+          l10n.firstDayOfWeek,
           null,
           {
             'system': locale(
               weekdays[regional.firstWeekday] ??
-                  DateFormat.EEEE().format(
-                    DateTime(2024, 1, regional.firstWeekday),
-                  ),
+                  DateFormat.EEEE(remyaIntlLocale)
+                      .format(DateTime(2024, 1, regional.firstWeekday)),
             ),
-            'monday': 'Monday',
-            'sunday': 'Sunday',
-            'saturday': 'Saturday',
+            'monday': l10n.monday,
+            'sunday': l10n.sunday,
+            'saturday': l10n.saturday,
           },
         ),
         _ => (
-          'Short date',
+          l10n.shortDate,
           formats.shortDate(now),
           {
             'system': locale(regional.shortDate(now)),
             for (final format in const ['iso', 'dmy', 'mdy'])
               format: only(FormatsConfig(dateFormat: format)).shortDate(now),
-            'custom': 'Custom',
+            'custom': l10n.custom,
           },
         ),
       };
@@ -214,7 +215,7 @@ class _RemyaFormatRowState extends State<RemyaFormatRow> {
           _PatternField(
             key: ValueKey('pattern-$patternId'),
             id: patternId,
-            label: '$label pattern',
+            label: l10n.patternOf(label: label),
             initial: pattern.isNotEmpty
                 ? pattern
                 : id == timeFormatSettingId
@@ -327,7 +328,9 @@ class _PatternFieldState extends State<_PatternField> {
                 style: RemyaFonts.of(context).monospace,
                 decoration: InputDecoration(
                   labelText: widget.label,
-                  helperText: preview == null ? null : 'Preview: $preview',
+                  helperText: preview == null
+                      ? null
+                      : l10n.preview(preview: preview),
                   errorText: error,
                 ),
                 onSubmitted: (_) => _commit(),
@@ -335,7 +338,7 @@ class _PatternFieldState extends State<_PatternField> {
               InkWell(
                 onTap: () => Process.run('xdg-open', [formatPatternReference]),
                 child: Text(
-                  'Pattern syntax: Unicode UTS #35',
+                  l10n.patternSyntaxUnicodeUts35,
                   style: text.labelSmall?.copyWith(
                     color: colors.primary,
                     decoration: TextDecoration.underline,

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'l10n.dart';
 import 'theme.dart';
 
 import 'package:remya_client/settings_contract.dart';
@@ -72,7 +73,7 @@ class SettingsThemeController extends ChangeNotifier {
             } else if (change.topic == 'error') {
               error =
                   change.value['message']?.toString() ??
-                  'Settings service error';
+                  l10n.settingsServiceError;
               notifyListeners();
             }
           } catch (failure) {

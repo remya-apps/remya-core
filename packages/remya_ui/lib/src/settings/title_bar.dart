@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
+
 /// The 44 px window title bar of Remya settings windows: icon, title and a
 /// Close button. It does not move or close the window itself: [dragArea]
 /// wraps the icon and title (for example window_manager's `DragToMoveArea`)
@@ -41,7 +43,7 @@ class RemyaTitleBar extends StatelessWidget {
           children: [
             Expanded(child: dragArea?.call(label) ?? label),
             IconButton(
-              tooltip: 'Close',
+              tooltip: l10n.close,
               icon: const Icon(Icons.close_rounded, size: 18),
               onPressed: onClose,
             ),

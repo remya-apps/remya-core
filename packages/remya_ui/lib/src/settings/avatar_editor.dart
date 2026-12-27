@@ -9,14 +9,15 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:remya_client/settings_contract.dart';
 
+import '../l10n.dart';
 import 'account_controller.dart';
 import 'navigation.dart';
 import 'surfaces.dart';
 import 'avatar_crop_controller.dart';
 
-const _imageTypes = XTypeGroup(
-  label: 'Images',
-  extensions: ['png', 'jpg', 'jpeg', 'webp'],
+XTypeGroup get _imageTypes => XTypeGroup(
+  label: l10n.images,
+  extensions: const ['png', 'jpg', 'jpeg', 'webp'],
 );
 Future<String?> _pickAvatar() async =>
     (await openFile(acceptedTypeGroups: [_imageTypes]))?.path;
@@ -73,7 +74,7 @@ class _RemyaAvatarEditorState extends State<RemyaAvatarEditor> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to select avatar: $error')),
+        SnackBar(content: Text(l10n.unableToSelectAvatar(error: error))),
       );
     } finally {
       if (mounted) setState(() => _choosing = false);
@@ -111,11 +112,11 @@ class _RemyaAvatarEditorState extends State<RemyaAvatarEditor> {
                       ? null
                       : _choose,
                   icon: const Icon(Icons.add_photo_alternate_outlined),
-                  label: const Text('Change avatar'),
+                  label: Text(l10n.changeAvatar),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Shared across Remy\'a apps.',
+                  l10n.sharedAcrossRemyaApps,
                   style: Theme.of(context).textTheme.bodySmall,
                   textAlign: .center,
                 ),
@@ -149,13 +150,13 @@ class _AvatarState extends State<_Avatar> {
               child: Image.memory(
                 snapshot.data!,
                 fit: .cover,
-                semanticLabel: 'Saved account avatar',
+                semanticLabel: l10n.savedAccountAvatar,
               ),
             )
           : Tooltip(
               message: snapshot.hasError
-                  ? 'Unable to read saved avatar: ${snapshot.error}'
-                  : 'Account avatar',
+                  ? l10n.unableToReadSavedAvatar(error: '${snapshot.error}')
+                  : l10n.accountAvatar,
               child: Icon(
                 snapshot.hasError
                     ? Icons.broken_image_outlined
@@ -225,7 +226,9 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
         buffer.dispose();
       }
     } catch (error) {
-      if (mounted) setState(() => _error = 'Unable to load image: $error');
+      if (mounted) {
+        setState(() => _error = l10n.unableToLoadImage(error: error));
+      }
     }
   }
 
@@ -241,14 +244,14 @@ class _AvatarCropDialogState extends State<_AvatarCropDialog> {
       return _CropEditor(image: image, path: widget.path);
     }
     return AlertDialog(
-      title: const Text('Crop avatar'),
+      title: Text(l10n.cropAvatar),
       content: _error == null
           ? const SizedBox(width: 240, child: RemyaLoadingBar())
           : Text(_error!),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(l10n.cancel),
         ),
       ],
     );
@@ -282,7 +285,7 @@ class _CropEditorState extends State<_CropEditor> {
   Widget build(BuildContext context) {
     final side = math.min(360.0, MediaQuery.sizeOf(context).width - 128);
     return AlertDialog(
-      title: const Text('Crop avatar'),
+      title: Text(l10n.cropAvatar),
       scrollable: true,
       content: SizedBox(
         width: side,
@@ -316,9 +319,7 @@ class _CropEditorState extends State<_CropEditor> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Drag to reposition. Pinch, scroll or use the slider to zoom.',
-            ),
+            Text(l10n.dragToRepositionPinchScrollOrUse),
             ListenableBuilder(
               listenable: _controller,
               builder: (context, _) => Slider(
@@ -336,12 +337,12 @@ class _CropEditorState extends State<_CropEditor> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(l10n.cancel),
         ),
         FilledButton(
           key: const ValueKey('avatar-save'),
           onPressed: () => Navigator.pop(context, _controller.normalizedCrop),
-          child: const Text('Save avatar'),
+          child: Text(l10n.saveAvatar),
         ),
       ],
     );

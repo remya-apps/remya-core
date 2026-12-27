@@ -17,6 +17,8 @@ pub const FIRST_WEEKDAY: &str = "formats.first-weekday";
 pub const DATE_FORMAT: &str = "formats.date-format";
 pub const DATE_PATTERN: &str = "formats.date-pattern";
 
+pub const LANGUAGE: &str = "interface.language";
+
 pub const DISPLAY_FONTS: &str = "typography.display-fonts";
 pub const MONOSPACE_FONTS: &str = "typography.monospace-fonts";
 pub const EMOJI_FONTS: &str = "typography.emoji-fonts";
@@ -108,6 +110,21 @@ pub const FORMATS: Table = Table {
     ],
 };
 
+/// The interface language of Remya apps; `system` follows the session locale.
+pub const INTERFACE: Table = Table {
+    name: "interface",
+    fields: &[(
+        LANGUAGE,
+        "language",
+        "system",
+        Choice(&[
+            "system", "en", "zh-Hans", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt-BR", "ru",
+            "it", "pl", "nl", "tr", "uk", "cs", "sv", "id", "vi", "th",
+        ]),
+    )],
+    custom: &[],
+};
+
 /// Fonts shared by Remya apps. Each app appends the matching generic family.
 pub const TYPOGRAPHY: Table = Table {
     name: "typography",
@@ -145,7 +162,7 @@ pub const CODE_THEME: Table = Table {
 };
 
 /// Tables published under their own name, each in `<name>.toml`.
-pub const PREFERENCES: [&Table; 3] = [&FORMATS, &TYPOGRAPHY, &CODE_THEME];
+pub const PREFERENCES: [&Table; 4] = [&FORMATS, &INTERFACE, &TYPOGRAPHY, &CODE_THEME];
 
 /// The change topic of a setting in [`PREFERENCES`].
 pub fn topic(id: &str) -> Option<&'static str> {
@@ -583,6 +600,18 @@ mod tests {
         assert!(FORMATS.with(next.clone(), FIRST_WEEKDAY, "friday").is_err());
         assert!(FORMATS.with(next, MODE, "dark").is_err());
         assert!(FORMATS.normalize(json!({"version":1,"theme":{}})).is_err());
+    }
+
+    #[test]
+    fn interface_language_defaults_to_the_system_and_rejects_unknown_tags() {
+        let defaults = INTERFACE.defaults();
+        assert_eq!(defaults["interface"]["language"], "system");
+        let next = INTERFACE
+            .with(defaults.clone(), LANGUAGE, "zh-Hans")
+            .unwrap();
+        assert_eq!(next["interface"]["language"], "zh-Hans");
+        assert!(INTERFACE.with(defaults, LANGUAGE, "zh_CN").is_err());
+        assert_eq!(topic(LANGUAGE), Some("interface"));
     }
 
     #[test]

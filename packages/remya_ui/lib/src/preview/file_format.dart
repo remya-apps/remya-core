@@ -1,5 +1,7 @@
 import 'dart:io' show Platform;
 
+import '../l10n.dart';
+
 /// Formats a byte count into a compact human-readable size string.
 String filesSize(int bytes) {
   if (bytes < 0) return '0 B';
@@ -19,12 +21,12 @@ String filesModified(int unixSeconds) {
   if (unixSeconds <= 0 || unixSeconds > 8640000000000) return '';
   final time = DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000);
   final elapsed = DateTime.now().difference(time);
-  if (elapsed.isNegative || elapsed.inMinutes < 1) return 'just now';
-  if (elapsed.inMinutes < 60) return '${elapsed.inMinutes} min ago';
-  if (elapsed.inHours < 24) return '${elapsed.inHours} h ago';
-  if (elapsed.inDays < 2) return 'yesterday';
-  if (elapsed.inDays < 7) return '${elapsed.inDays} days ago';
-  if (elapsed.inDays < 14) return 'last week';
+  if (elapsed.isNegative || elapsed.inMinutes < 1) return l10n.justNow;
+  if (elapsed.inMinutes < 60) return l10n.minAgo(minutes: elapsed.inMinutes);
+  if (elapsed.inHours < 24) return l10n.hAgo(hours: elapsed.inHours);
+  if (elapsed.inDays < 2) return l10n.yesterday;
+  if (elapsed.inDays < 7) return l10n.daysAgo(days: elapsed.inDays);
+  if (elapsed.inDays < 14) return l10n.lastWeek;
   final month = time.month.toString().padLeft(2, '0');
   final day = time.day.toString().padLeft(2, '0');
   return '${time.year}-$month-$day';

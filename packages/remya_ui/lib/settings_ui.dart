@@ -11,6 +11,7 @@ export 'src/settings/choices.dart';
 export 'src/settings/code_theme_settings.dart';
 export 'src/settings/licenses_view.dart';
 export 'src/settings/formats_settings.dart';
+export 'src/settings/language_settings.dart';
 export 'src/settings/material_theme.dart';
 export 'src/settings/navigation.dart';
 export 'src/settings/numeric.dart';

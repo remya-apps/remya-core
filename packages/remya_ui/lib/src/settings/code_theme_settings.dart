@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:remya_client/settings_contract.dart';
 
+import '../l10n.dart';
 import '../preview/code_highlighter.dart';
 import '../preview/preview.dart';
 import 'buttons.dart';
@@ -84,7 +85,7 @@ class _RemyaCodeThemeSettingsState extends State<RemyaCodeThemeSettings> {
       });
     } catch (error) {
       if (!mounted || revision != _readRevision) return;
-      setState(() => _error = 'Could not read the code themes. $error');
+      setState(() => _error = l10n.couldNotReadTheCodeThemes(error: error));
     }
   }
 
@@ -105,7 +106,7 @@ class _RemyaCodeThemeSettingsState extends State<RemyaCodeThemeSettings> {
       _config = config;
       _highlighter.invalidate();
     } catch (error) {
-      if (mounted) _saveError = 'Could not use this theme. $error';
+      if (mounted) _saveError = l10n.couldNotUseThisTheme(error: error);
     } finally {
       if (mounted) setState(() => _saving.remove(id));
     }
@@ -115,7 +116,7 @@ class _RemyaCodeThemeSettingsState extends State<RemyaCodeThemeSettings> {
   Widget build(BuildContext context) {
     final config = _config;
     return SettingsSection(
-      title: 'Code themes',
+      title: l10n.codeThemes,
       children: [
         if (_error case final message?)
           SettingsErrorCard(message: message, onRetry: _reload),
@@ -125,8 +126,8 @@ class _RemyaCodeThemeSettingsState extends State<RemyaCodeThemeSettings> {
           SettingsSurface(
             padding: .zero,
             child: settingsRows([
-              _slot(config, lightCodeThemeSettingId, 'Light code theme'),
-              _slot(config, darkCodeThemeSettingId, 'Dark code theme'),
+              _slot(config, lightCodeThemeSettingId, l10n.lightCodeTheme),
+              _slot(config, darkCodeThemeSettingId, l10n.darkCodeTheme),
             ]),
           ),
         if (_saving.isNotEmpty) const RemyaLoadingBar(),
@@ -149,7 +150,7 @@ class _RemyaCodeThemeSettingsState extends State<RemyaCodeThemeSettings> {
     final choices = {
       materialCodeTheme: 'Material',
       for (final theme in themes) theme.id: theme.name,
-      _custom: 'Custom',
+      _custom: l10n.custom,
     };
     final custom = !choices.containsKey(value) || _choosingCustom.contains(id);
     final ready = _error == null && !_saving.contains(id);
@@ -163,8 +164,8 @@ class _RemyaCodeThemeSettingsState extends State<RemyaCodeThemeSettings> {
             label,
             description: switch (status.state) {
               .ready => null,
-              .missing => 'Not downloaded. Code shows Material colors.',
-              .invalid => status.message ?? 'Could not read the theme file.',
+              .missing => l10n.notDownloadedCodeShowsMaterialColors,
+              .invalid => status.message ?? l10n.couldNotReadTheThemeFile,
             },
           ),
           control: Row(
@@ -174,7 +175,7 @@ class _RemyaCodeThemeSettingsState extends State<RemyaCodeThemeSettings> {
               if (status.state != .ready && value != materialCodeTheme)
                 SettingsButton(
                   key: ValueKey('download-$id'),
-                  label: 'Download',
+                  label: l10n.download,
                   onPressed: ready ? () => unawaited(_set(id, value)) : null,
                 ),
               SettingsChoice<String>(
@@ -261,7 +262,7 @@ class _UrlFieldState extends State<_UrlField> {
     if (value.trim().isEmpty) return null;
     return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty
         ? null
-        : 'Enter an https:// URL';
+        : l10n.enterAnHttpsUrl;
   }
 
   void _commit() {
@@ -285,8 +286,8 @@ class _UrlFieldState extends State<_UrlField> {
         enabled: widget.enabled,
         keyboardType: .url,
         decoration: InputDecoration(
-          labelText: 'Theme URL',
-          helperText: 'A VS Code theme (.json) or TextMate theme (.tmTheme)',
+          labelText: l10n.themeUrl,
+          helperText: l10n.aVsCodeThemeJsonOrTextmate,
           errorText: _problem(value.text),
         ),
         onSubmitted: (_) => _commit(),
@@ -343,7 +344,7 @@ class _Preview extends StatelessWidget {
     return Row(
       crossAxisAlignment: .start,
       spacing: 12,
-      children: [column(.light, 'Light'), column(.dark, 'Dark')],
+      children: [column(.light, l10n.light), column(.dark, l10n.dark)],
     );
   }
 }

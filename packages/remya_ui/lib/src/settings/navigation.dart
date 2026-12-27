@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
+
 /// Window widths below this use the 80 px icon-only sidebar.
 const remyaCompactSidebarWidth = 1000.0;
 
@@ -60,16 +62,16 @@ class RemyaLoadingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const bar = LinearProgressIndicator(
-      key: ValueKey('remya-loading-bar'),
-      semanticsLabel: 'Loading',
+    final bar = LinearProgressIndicator(
+      key: const ValueKey('remya-loading-bar'),
+      semanticsLabel: l10n.loading,
     );
     final child = this.child;
     if (child == null) return bar;
     return Stack(
       children: [
         Positioned.fill(child: child),
-        if (loading) const Positioned(top: 0, left: 0, right: 0, child: bar),
+        if (loading) Positioned(top: 0, left: 0, right: 0, child: bar),
       ],
     );
   }
@@ -209,17 +211,24 @@ class RemyaSidebarItem extends StatelessWidget {
 
 /// Sidebar colors identify categories across Remya applications.
 enum RemyaSettingsCategory {
-  connections('Connections', Color(0xffb8d8ff), Color(0xff12385b)),
-  personalization('Personalization', Color(0xffffc4df), Color(0xff5b173d)),
-  system('Device & system', Color(0xffbdebbd), Color(0xff1b4624)),
-  privacy('Accounts & privacy', Color(0xffa8e8ed), Color(0xff004b50)),
-  preferences('Language & accessibility', Color(0xffffdda6), Color(0xff593b08));
+  connections(Color(0xffb8d8ff), Color(0xff12385b)),
+  personalization(Color(0xffffc4df), Color(0xff5b173d)),
+  system(Color(0xffbdebbd), Color(0xff1b4624)),
+  privacy(Color(0xffa8e8ed), Color(0xff004b50)),
+  preferences(Color(0xffffdda6), Color(0xff593b08));
 
-  const RemyaSettingsCategory(this.title, this.background, this.foreground);
+  const RemyaSettingsCategory(this.background, this.foreground);
 
-  final String title;
   final Color background;
   final Color foreground;
+
+  String get title => switch (this) {
+    .connections => l10n.connections,
+    .personalization => l10n.personalization,
+    .system => l10n.deviceSystem,
+    .privacy => l10n.accountsPrivacy,
+    .preferences => l10n.languageAccessibility,
+  };
 }
 
 /// A colored circle behind a category or page icon.
@@ -256,12 +265,14 @@ class RemyaSearchField extends StatelessWidget {
     required this.controller,
     required this.onChanged,
     this.focusNode,
-    this.hintText = 'Find a setting',
+    this.hintText,
   });
   final TextEditingController controller;
   final FocusNode? focusNode;
   final ValueChanged<String> onChanged;
-  final String hintText;
+
+  /// Defaults to "Find a setting".
+  final String? hintText;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -270,12 +281,12 @@ class RemyaSearchField extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       decoration: InputDecoration(
-        hintText: hintText,
+        hintText: hintText ?? l10n.findASetting,
         prefixIcon: const Icon(Icons.search_rounded, size: 21),
         suffixIcon: value.text.trim().isEmpty
             ? null
             : IconButton(
-                tooltip: 'Clear search',
+                tooltip: l10n.clearSearch,
                 onPressed: () {
                   controller.clear();
                   onChanged('');
@@ -333,7 +344,7 @@ class RemyaPageHeader extends StatelessWidget {
               spacing: 8,
               children: [
                 IconButton(
-                  tooltip: 'Back',
+                  tooltip: l10n.back,
                   onPressed: onBack,
                   icon: const Icon(Icons.arrow_back_rounded),
                 ),

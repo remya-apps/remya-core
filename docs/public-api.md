@@ -142,6 +142,7 @@ Available system and shared preferences are writable through both interfaces; Sy
 | `date-time.098d06ec` | `sync` (automatic time must be enabled) |
 | `date-time.7e33a213` | JSON array of NTP host names/IP addresses; `[]` selects Default |
 | Language and Region settings | See [Language and Region](#language-and-region) |
+| `interface.language` | `system`, or a language of Remya apps such as `en`, `zh-Hans`, `pt-BR` |
 | `formats.time-format` | `system`, `12h`, `24h`, `custom` for Remya apps |
 | `formats.time-pattern` | UTS #35 time pattern such as `HH:mm:ss`; also selects `custom` |
 | `formats.first-weekday` | `system`, `monday`, `sunday`, `saturday` for Remya apps |
@@ -227,6 +228,7 @@ remya set backup.configuration-restore - < restore-review.json
 `Changed("theme", json)` publishes successfully committed effective themes.
 `Changed("formats", json)` publishes shared time and date formats after writes and external file changes.
 `Changed("typography", json)` publishes shared fonts the same way.
+`Changed("interface", json)` publishes the shared interface language the same way.
 `Changed("code-theme", json)` publishes the shared code themes the same way, with slot status.
 `Changed("date-time", json)` publishes date/time readback, conflicts, and feature errors; `watch all` includes it.
 `Changed("night-light", json)` publishes Night light state after writes, reconciliation and detected changes; `watch all` includes it.
@@ -269,8 +271,8 @@ settings instance per session. Read-only operations do not write system settings
 extensions. `SettingsClient.manage(feature)` calls Manage; `call` exposes every
 Core1 operation. Shared Flutter theme, identity adapters and settings pages live in
 `packages/remya_ui`. Applications opt into the shared Material theme page through
-`remyaMaterialThemePage`, and into shared time and date formats through
-`remyaFormatsPage`. Settings embeds the same editor alongside system controls.
+`remyaMaterialThemePage`, into shared time and date formats through
+`remyaFormatsPage`, and into the interface language through `remyaLanguagePage`. Settings embeds the same editor alongside system controls.
 The shared theme TOML still contains version and `[theme]` only; accent and custom
 AI endpoints have independent shared files.
 
@@ -441,6 +443,24 @@ remya set formats.time-format 24h
 remya set formats.date-pattern "yyyy-MM-dd EEE"
 remya set formats.first-weekday monday
 remya set formats.date-format iso
+```
+
+### Interface language
+
+`Get interface` returns `{"version":1,"interface":{"language":…}}` from
+`shared/interface.toml`, with the same ownership, atomic writes, external change
+detection and error handling as shared formats. It selects the language of Remya
+apps only; the system locale is the separate Language and region feature.
+`system` uses the first supported language of the system locale. Other values are
+`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`, `de`, `fr`, `es`, `pt-BR`, `ru`, `it`,
+`pl`, `nl`, `tr`, `uk`, `cs`, `sv`, `id`, `vi` and `th`. Unsupported system
+languages and missing translations show English. In Dart, `interfaceLanguages`
+names the languages, `remya_ui` provides `RemyaLanguageController` and
+`remyaLanguagePage`, and [translations](translations.md) describes the messages.
+
+```sh
+remya get interface
+remya set interface.language zh-Hans
 ```
 
 ### Shared fonts

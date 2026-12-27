@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n.dart';
 import 'file_format.dart';
 import 'preview.dart';
 
@@ -138,27 +139,26 @@ class _LoadingOrMetadataPreview extends StatelessWidget {
     final String summary;
     if (isDirectory) {
       if (childCount != null) {
-        summary = '$childCount ${childCount == 1 ? 'item' : 'items'}';
+        summary = l10n.itemCount(count: childCount);
       } else if (hasChildren) {
         if (truncated) {
-          summary = '${children.length}+ items';
+          summary = l10n.itemCountOrMore(count: children.length);
         } else if (children.isEmpty) {
-          summary = 'Empty folder';
+          summary = l10n.emptyFolder;
         } else {
-          summary =
-              '${children.length} ${children.length == 1 ? 'item' : 'items'}';
+          summary = l10n.itemCount(count: children.length);
         }
       } else {
-        summary = entry.isPlace ? 'Place' : 'Folder';
+        summary = entry.isPlace ? l10n.place : l10n.folder;
       }
     } else if (mime != null) {
-      summary = entry.executable ? '$mime (executable)' : mime;
+      summary = entry.executable ? l10n.executable(mime: mime) : mime;
     } else if (entry.isSymlink) {
-      summary = 'Symbolic link';
+      summary = l10n.symbolicLink;
     } else if (entry.executable) {
-      summary = 'Executable file';
+      summary = l10n.executableFile;
     } else {
-      summary = 'File';
+      summary = l10n.file;
     }
 
     final shownChildren = children.take(5).toList(growable: false);
@@ -175,13 +175,13 @@ class _LoadingOrMetadataPreview extends StatelessWidget {
 
     final metadata = <String, String>{
       if (kind != null && kind != 'directory' && kind != 'metadata')
-        'Type': kind,
-      if (size != null) 'Size': ?_formatSize(size),
-      if (modified != null) 'Modified': ?_formatModified(modified),
+        l10n.type: kind,
+      if (size != null) l10n.size: ?_formatSize(size),
+      if (modified != null) l10n.modified: ?_formatModified(modified),
       if (hiddenCount != null && hiddenCount > 0)
-        'Hidden': '$hiddenCount'
+        l10n.hidden: '$hiddenCount'
       else if (hidden)
-        'Hidden': 'Yes',
+        l10n.hidden: l10n.yes,
     };
 
     final snippet = entry.snippet;
@@ -208,7 +208,7 @@ class _LoadingOrMetadataPreview extends StatelessWidget {
           LinearProgressIndicator(
             minHeight: 2,
             borderRadius: .circular(2),
-            semanticsLabel: 'Loading preview',
+            semanticsLabel: l10n.loadingPreview,
           ),
         if (showSnippet)
           RemyaPreviewCode(
@@ -259,17 +259,20 @@ class _TextPreview extends StatelessWidget {
     final lineCount = text.isEmpty ? 0 : math.min(8, text.split('\n').length);
     final String lineInfo;
     if (lineCount == 0) {
-      lineInfo = 'Empty';
+      lineInfo = l10n.empty;
     } else if (!truncated && startLine == 1) {
-      lineInfo = '$lineCount ${lineCount == 1 ? 'line' : 'lines'}';
+      lineInfo = l10n.lineCount(count: lineCount);
     } else {
       final endLine = startLine + lineCount - 1;
-      lineInfo = 'Lines $startLine–$endLine${truncated ? '+' : ''}';
+      lineInfo = l10n.lineRange(
+        start: startLine,
+        end: '$endLine${truncated ? '+' : ''}',
+      );
     }
 
     final subtitleParts = <String>[
       ?mime,
-      if (selectedLine != null) 'Line $selectedLine',
+      if (selectedLine != null) l10n.lineNumber(number: '$selectedLine'),
       lineInfo,
     ];
 
@@ -287,7 +290,7 @@ class _TextPreview extends StatelessWidget {
               path: name,
             )
           : RemyaPreviewContent(
-              child: Text('Empty file', style: theme.textTheme.bodySmall),
+              child: Text(l10n.emptyFile, style: theme.textTheme.bodySmall),
             ),
     );
   }
@@ -359,14 +362,14 @@ class _ImagePreviewState extends State<_ImagePreview> {
       entry: widget.entry,
       data: data,
       title: title,
-      subtitle: hasDimensions ? '$width × $height' : mime ?? 'Image',
+      subtitle: hasDimensions ? '$width × $height' : mime ?? l10n.image,
       mime: hasDimensions ? mime : null,
       child: _bytes == null
           ? RemyaPreviewContent(
               child: _ImageFallback(
                 _tooLarge
-                    ? 'Image preview exceeds 4 MiB limit'
-                    : 'Image preview unavailable',
+                    ? l10n.imagePreviewExceeds4MibLimit
+                    : l10n.imagePreviewUnavailable,
               ),
             )
           : RemyaPreviewImageFrame(
@@ -379,7 +382,7 @@ class _ImagePreviewState extends State<_ImagePreview> {
                   cacheWidth: cacheWidth,
                   semanticLabel: title,
                   errorBuilder: (context, error, stackTrace) =>
-                      const _ImageFallback('Image preview unavailable'),
+                      _ImageFallback(l10n.imagePreviewUnavailable),
                 ),
               ),
             ),
@@ -414,9 +417,9 @@ class _ContentPreview extends StatelessWidget {
     final path = entry.displayPath ?? entry.path;
     final metadata = <String, String>{
       'MIME': ?mime,
-      if (size != null) 'Size': ?_formatSize(size),
-      if (modified != null) 'Modified': ?_formatModified(modified),
-      if (data['hidden'] == true) 'Hidden': 'Yes',
+      if (size != null) l10n.size: ?_formatSize(size),
+      if (modified != null) l10n.modified: ?_formatModified(modified),
+      if (data['hidden'] == true) l10n.hidden: l10n.yes,
     };
 
     return Column(
@@ -535,7 +538,7 @@ class _DirectoryEntriesList extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (entries.isEmpty) {
-      return Text('Empty folder', style: theme.textTheme.bodySmall);
+      return Text(l10n.emptyFolder, style: theme.textTheme.bodySmall);
     }
     return Column(
       mainAxisSize: .min,
@@ -563,12 +566,12 @@ class _DirectoryEntriesList extends StatelessWidget {
           ),
         if (remainingCount case final remaining? when remaining > 0)
           Text(
-            '+$remaining more',
+            l10n.moreCount(count: remaining),
             style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
           )
         else if (truncatedWithoutTotal)
           Text(
-            'More items…',
+            l10n.moreItems,
             style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
           ),
       ],

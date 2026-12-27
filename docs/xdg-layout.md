@@ -19,7 +19,8 @@ System filenames remain `display.toml`, `auto-brightness.toml`, `night-light.tom
 `appimages.toml`, `updates.json`, and the user-selected `avatar.png`.
 Shared files are `theme.toml` (version and `[theme]`, see
 `config/shared/theme.example.toml`), `formats.toml` (version and `[formats]`, time and
-date formats for Remya apps, created on first write), `typography.toml` (version and
+date formats for Remya apps, created on first write), `interface.toml` (version and
+`[interface]`, language of Remya apps, created on first write), `typography.toml` (version and
 `[typography]`, font lists for Remya apps, created on first write), `code-theme.toml`
 (version and `[code-theme]`, light and dark code theme choices, created on first
 write; One Light and One Dark Pro are bundled defaults), `accent.toml` (wallpaper accent), and `ai.toml`

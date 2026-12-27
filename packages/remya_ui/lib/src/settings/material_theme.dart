@@ -4,6 +4,7 @@ import 'package:flex_color_picker/flex_color_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:remya_client/settings_contract.dart';
 
+import '../l10n.dart';
 import '../theme.dart';
 import 'buttons.dart';
 import 'choices.dart';
@@ -19,7 +20,7 @@ const remyaMaterialThemePageId = 'material-theme';
 RemyaSettingsPage remyaMaterialThemePage({SettingsClient? client}) =>
     RemyaSettingsPage(
       id: remyaMaterialThemePageId,
-      title: 'Material theme',
+      title: l10n.materialTheme,
       icon: Icons.palette_rounded,
       category: .personalization,
       builder: (_) => RemyaMaterialThemeSettings(client: client),
@@ -96,7 +97,9 @@ class _RemyaMaterialThemeSettingsState
       });
     } catch (error) {
       if (!mounted || revision != _readRevision) return;
-      setState(() => _loadError = 'Could not read the Material theme. $error');
+      setState(
+        () => _loadError = l10n.couldNotReadTheMaterialTheme(error: error),
+      );
     }
   }
 
@@ -112,7 +115,7 @@ class _RemyaMaterialThemeSettingsState
     } catch (error) {
       if (mounted) {
         setState(
-          () => _saveError = 'Could not save the Material theme. $error',
+          () => _saveError = l10n.couldNotSaveTheMaterialTheme(error: error),
         );
       }
     } finally {
@@ -132,9 +135,9 @@ class _RemyaMaterialThemeSettingsState
       },
       showColorCode: true,
       colorCodeHasColor: true,
-      heading: const Text('Accent color'),
-      subheading: const Text('Shades'),
-      wheelSubheading: const Text('Shades'),
+      heading: Text(l10n.accentColor),
+      subheading: Text(l10n.shades),
+      wheelSubheading: Text(l10n.shades),
     ).showPickerDialog(context);
     if (confirmed && mounted) {
       final rgb = picked.toARGB32() & 0xFFFFFF;
@@ -172,22 +175,23 @@ class _RemyaMaterialThemeSettingsState
       crossAxisAlignment: .stretch,
       spacing: 12,
       children: [
-        const Text('Changes apply to all Remy\'a apps.'),
+        Text(l10n.appliesToAllApps),
         if (error != null)
           SettingsErrorCard(
             message: error,
-            actionLabel: _loadError == null ? null : 'Retry',
+            actionLabel: _loadError == null ? null : l10n.retry,
             onRetry: _saving ? null : _reload,
           ),
         if (theme == null && _loadError == null) const RemyaLoadingBar(),
         if (theme != null)
           SettingsSection(
-            title: 'Colors',
+            title: l10n.colors,
             children: [
               if (_accentError case final error?)
                 SettingsErrorCard(
-                  message:
-                      'Could not sample the background. The last color is kept. $error',
+                  message: l10n.couldNotSampleTheBackgroundTheLast(
+                    error: error,
+                  ),
                   actionLabel: null,
                 ),
               SettingsSurface(
@@ -195,20 +199,20 @@ class _RemyaMaterialThemeSettingsState
                 child: settingsRows([
                   _choice(
                     materialThemeModeSettingId,
-                    'Theme mode',
+                    l10n.themeMode,
                     theme.mode,
-                    const {'light': 'Light', 'dark': 'Dark'},
+                    {'light': l10n.light, 'dark': l10n.dark},
                   ),
                   _choice(
                     accentSourceSettingId,
-                    'Accent color source',
+                    l10n.accentColorSource,
                     _accentSource!,
-                    const {'background': 'From background', 'custom': 'Custom'},
+                    {'background': l10n.fromBackground, 'custom': l10n.custom},
                   ),
                   SettingRow(
                     id: accentColorSettingId,
                     label: SettingLabel(
-                      'Accent color',
+                      l10n.accentColor,
                       description:
                           theme.seedColor ?? ThemeConfig.defaultSeedColor,
                     ),
@@ -224,34 +228,34 @@ class _RemyaMaterialThemeSettingsState
                               Icons.circle,
                               color: RemyaTheme.seedFromHex(theme.seedColor),
                             ),
-                            label: 'Choose color',
+                            label: l10n.chooseColor,
                           )
                         : null,
                   ),
                   _choice(
                     materialStyleSettingId,
-                    'Material style variant',
+                    l10n.materialStyleVariant,
                     theme.styleVariant,
-                    const {
-                      'tonal_spot': 'Tonal spot',
-                      'fidelity': 'Fidelity',
-                      'monochrome': 'Monochrome',
-                      'neutral': 'Neutral',
-                      'vibrant': 'Vibrant',
-                      'expressive': 'Expressive',
-                      'content': 'Content',
-                      'rainbow': 'Rainbow',
-                      'fruit_salad': 'Fruit salad',
+                    {
+                      'tonal_spot': l10n.tonalSpot,
+                      'fidelity': l10n.fidelity,
+                      'monochrome': l10n.monochrome,
+                      'neutral': l10n.neutral,
+                      'vibrant': l10n.vibrant,
+                      'expressive': l10n.expressive,
+                      'content': l10n.content,
+                      'rainbow': l10n.rainbow,
+                      'fruit_salad': l10n.fruitSalad,
                     },
                   ),
                   _choice(
                     materialContrastSettingId,
-                    'Contrast',
+                    l10n.contrast,
                     theme.contrast.name,
-                    const {
-                      'standard': 'Standard',
-                      'medium': 'Medium',
-                      'high': 'High',
+                    {
+                      'standard': l10n.standard,
+                      'medium': l10n.medium,
+                      'high': l10n.high,
                     },
                   ),
                 ]),
