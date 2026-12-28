@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourcePackage": "material-icon-theme",
-  "sourceVersion": "5.40.0",
+  "sourceVersion": "5.41.0",
   "manifestConfig": {
     "activeIconPack": "angular",
     "folders": {
@@ -20,14 +20,14 @@
     "clusterDistanceUcs": 14
   },
   "counts": {
-    "icons": 1186,
-    "nonNullSeeds": 1121,
+    "icons": 1191,
+    "nonNullSeeds": 1126,
     "nullSeeds": 65,
     "overriddenSeeds": 1,
-    "filesByName": 2156,
-    "filesByExtension": 1391,
-    "foldersByName": 4674,
-    "foldersByNameExpanded": 4674,
+    "filesByName": 2158,
+    "filesByExtension": 1393,
+    "foldersByName": 4694,
+    "foldersByNameExpanded": 4694,
     "rootFoldersByName": 0,
     "rootFoldersByNameExpanded": 0
   },
@@ -1291,6 +1291,16 @@
       "asset": "assets/material_icon_theme/icons/folder-bower-open.svg",
       "sha256": "048e52a322b6513809b82da626df265fe4765530536a7a4aae550f002c14dc0a",
       "seed": "#8D6E63"
+    },
+    "folder-bruno": {
+      "asset": "assets/material_icon_theme/icons/folder-bruno.svg",
+      "sha256": "50adcf482cf71a12d53390701d46d33786bc2e46a992d317e9338b9f3f91f181",
+      "seed": "#FF9800"
+    },
+    "folder-bruno-open": {
+      "asset": "assets/material_icon_theme/icons/folder-bruno-open.svg",
+      "sha256": "7e11d0e2c96e5c63a81aa662e9b83edaa57c3a1f9c95cbea6449c86bd0e81523",
+      "seed": "#FF9800"
     },
     "folder-buildkite": {
       "asset": "assets/material_icon_theme/icons/folder-buildkite.svg",
@@ -3397,6 +3407,16 @@
       "sha256": "a1c0d0b4a4846bc16122af091c4738782d47078f65b01f93198bd654b18d07ad",
       "seed": "#FFB300"
     },
+    "folder-swift": {
+      "asset": "assets/material_icon_theme/icons/folder-swift.svg",
+      "sha256": "0d7af80b652a924cca74ec2ee73a45e35716440e156147dc21bda187cd2878a6",
+      "seed": "#F4511E"
+    },
+    "folder-swift-open": {
+      "asset": "assets/material_icon_theme/icons/folder-swift-open.svg",
+      "sha256": "c48f4d2f16008ea2273e8eab3b2b2b99a99a0fafd1ba35165f157aae02857e18",
+      "seed": "#F4511E"
+    },
     "folder-syntax": {
       "asset": "assets/material_icon_theme/icons/folder-syntax.svg",
       "sha256": "4b2cdd2265eb14f6bf2df8a5fe27e1cbe236a09f25bb307bec7612d3e1b10621",
@@ -4674,8 +4694,8 @@
     },
     "otne": {
       "asset": "assets/material_icon_theme/icons/otne.svg",
-      "sha256": "555941c8487b542ce14e1a01d4f8199523f10c8cf6841de4963f1d3cfebf1bdb",
-      "seed": "#00C853"
+      "sha256": "c10f39d23d23b7db069f0a476f1a3d3b2ac75d54619be11421e3ce2d7f2bf574",
+      "seed": "#00BFA5"
     },
     "oxc": {
       "asset": "assets/material_icon_theme/icons/oxc.svg",
@@ -5117,6 +5137,11 @@
       "asset": "assets/material_icon_theme/icons/rust.svg",
       "sha256": "a58c24641e82c1ba47c74781da039e2a8e372202cfaaaeff39559138a11bcc39",
       "seed": "#FF7043"
+    },
+    "safetensors": {
+      "asset": "assets/material_icon_theme/icons/safetensors.svg",
+      "sha256": "88eb99c0738912d4cae2a01d5176a9a709e91a32e7ea4846787713b92051aa1a",
+      "seed": "#4DB6AC"
     },
     "salt": {
       "asset": "assets/material_icon_theme/icons/salt.svg",
