@@ -26,18 +26,24 @@ class App:
     open: tuple[str, ...]
     close: tuple[str, ...]
     every_output: bool
+    direct_layer: bool = False
+    trace_phases: bool = False
 
 
 class Trace:
-    """Finds when each layer surface first shows Flutter content in a WAYLAND_DEBUG log.
+    """Finds when each layer surface first shows content in a WAYLAND_DEBUG log.
 
     GTK can map a transparent parent first, and Flutter can first swap a buffer
     of the old size. A layer counts once its parent is mapped and its desynchronized
     Flutter subsurface has a buffer of the configured size, in either order.
+    Direct renderers instead attach a full-size dmabuf to the layer itself.
+    Their first such frame must contain the actual UI, not a placeholder.
     """
 
-    def __init__(self, namespace):
+    def __init__(self, namespace, direct_layer=False):
         self.namespace = namespace
+        self.direct_layer = direct_layer
+        self.viewports, self.fractional_scales = {}, {}
         self.surfaces, self.buffers, self.configured = {}, {}, {}
         self.pending_buffers = {}
         self.layers = []
@@ -63,6 +69,22 @@ class Trace:
         elif message == "create_buffer":
             # Shared-memory buffers hold GTK's layers and the frozen screenshot.
             self.buffers[ids[0]] = None
+        elif self.direct_layer and message == "get_viewport":
+            self.viewports[ids[0]] = self.surfaces[ids[1]]
+        elif self.direct_layer and message == "get_fractional_scale":
+            surface = self.surfaces[ids[1]]
+            surface["fraction"] = None
+            self.fractional_scales[ids[0]] = surface
+        elif interface == "wp_viewport" and number in self.viewports:
+            if message == "set_destination":
+                self.viewports[number]["destination"] = (int(args[0]), int(args[1]))
+            elif message == "destroy":
+                del self.viewports[number]
+        elif interface == "wp_fractional_scale_v1" and number in self.fractional_scales:
+            if message == "preferred_scale":
+                self.fractional_scales[number]["fraction"] = int(args[0])
+            elif message == "destroy":
+                del self.fractional_scales[number]
         elif message == "get_subsurface":
             self.surfaces[ids[1]]["parent"] = ids[2]
         elif message == "get_layer_surface" and args[4] == f'"{self.namespace}"':
@@ -82,7 +104,20 @@ class Trace:
                 surface["buffer"] = None if args[0] == "nil" else ids[0]
             elif message == "commit" and surface["buffer"]:
                 parent = self.surfaces.get(surface["parent"])
-                if parent and parent["layer"] and parent["layer"]["size"]:
+                if self.direct_layer:
+                    # Ignore state-only commits and buffers submitted before the final scale.
+                    buffer = self.buffers.get(surface["buffer"])
+                    surface["buffer"] = None
+                    layer = surface["layer"]
+                    if not layer or not layer["size"] or not buffer:
+                        return
+                    size = layer["size"]
+                    scale = surface.get("fraction", 120 * surface["scale"])
+                    if not scale or surface.get("destination", size) != size:
+                        return
+                    # Fractional scale uses units of 1/120. GPUI rounds to the nearest pixel.
+                    layer["painted"] = buffer == tuple((side * scale + 60) // 120 for side in size)
+                elif parent and parent["layer"] and parent["layer"]["size"]:
                     size = tuple(side * surface["scale"] for side in parent["layer"]["size"])
                     if self.buffers.get(surface["buffer"]) == size:
                         parent["layer"]["painted"] = True
@@ -123,12 +158,13 @@ def traced(app, *arguments):
             [app.executable, *arguments], stdout=subprocess.DEVNULL, stderr=log,
             env={**os.environ, "WAYLAND_DEBUG": "client"},
         )
-        trace = Trace(app.namespace)
+        trace = Trace(app.namespace, app.direct_layer)
         position, partial = 0, ""
 
         def shown_after(start, expected):
             """Milliseconds from start until every expected layer shows content."""
             first = len(trace.layers)
+            offset = position
 
             def ready():
                 nonlocal position, partial
@@ -142,7 +178,15 @@ def traced(app, *arguments):
                 return len(layers) >= expected and all(layer["shown"] is not None for layer in layers)
 
             wait_for(ready, f"{app.executable.name} did not show its window. Close other instances and retry.")
-            return (max(layer["shown"] for layer in trace.layers[first:]) - start % DAY) % DAY * 1000
+            ms = (max(layer["shown"] for layer in trace.layers[first:]) - start % DAY) % DAY * 1000
+            if app.trace_phases:
+                import sys
+                print(f"REMYA_TRACE {round(start * 1e6)} launch", file=sys.stderr)
+                for line in os.pread(log.fileno(), position - offset, offset).splitlines():
+                    if line.startswith(b"REMYA_TRACE "):
+                        print(line.decode(errors="replace"), file=sys.stderr)
+                print(f"REMYA_TRACE {round(start * 1e6 + ms * 1000)} shown", file=sys.stderr)
+            return ms
 
         try:
             yield process, started, shown_after
