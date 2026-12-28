@@ -120,7 +120,9 @@ jobs:
           '
 
       - name: Create Pull Request
+        id: create-pr
         if: steps.version.outputs.update == 'true'
+        continue-on-error: true
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676
         with:
           path: source/remya-core
@@ -129,3 +131,25 @@ jobs:
           title: "chore(assets): update material-icon-theme to ${{ steps.version.outputs.target }}"
           body-path: /tmp/pr-summary.md
           delete-branch: true
+
+      - name: Report update branch when pull requests are blocked
+        if: steps.version.outputs.update == 'true' && steps.create-pr.outcome != 'success'
+        env:
+          BRANCH: chore/material-icon-theme-${{ steps.version.outputs.target }}
+          TARGET_VERSION: ${{ steps.version.outputs.target }}
+        run: |
+          compare_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${BRANCH}?expand=1"
+          git fetch --no-tags origin "$BRANCH"
+          remote_version=$(git show "FETCH_HEAD:packages/remya_file_icons/package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).devDependencies['material-icon-theme']")
+          if [[ "$remote_version" != "$TARGET_VERSION" ]]; then
+            echo "::error::Expected origin/${BRANCH} to contain material-icon-theme ${TARGET_VERSION}."
+            exit 1
+          fi
+          {
+            echo "### Material Icon Theme update branch"
+            echo
+            echo "Pushed \`${BRANCH}\`, but this organization does not allow GitHub Actions to create pull requests."
+            echo
+            echo "[Open a pull request](${compare_url})"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::Pushed ${BRANCH}. Open a pull request: ${compare_url}"
