@@ -14,6 +14,21 @@ fn sample() -> File {
                 action: "command".into(),
                 command: "foot -e \"htop\"".into(),
                 description: "Open \\ monitor".into(),
+                release: false,
+            },
+            Shortcut {
+                keys: "Super_L".into(),
+                action: "command".into(),
+                command: "remya_launcher --toggle".into(),
+                description: "Remya: Toggle launcher".into(),
+                release: true,
+            },
+            Shortcut {
+                keys: "Super_R".into(),
+                action: "command".into(),
+                command: "remya_launcher --toggle".into(),
+                release: true,
+                ..Shortcut::default()
             },
             Shortcut {
                 keys: "SUPER + q".into(),
@@ -66,6 +81,12 @@ fn workspace_rules_read_back_and_stay_in_the_desktop_file() {
 fn rendered_files_read_back_exactly() {
     let text = render(&INPUT, &sample());
     assert!(text.contains("hl.config({ input = { touchpad = { tap_to_click = false } } })"));
+    assert!(text.contains(
+        "hl.bind(\"Super_L\", hl.dsp.exec_cmd(\"remya_launcher --toggle\"), { release = true, description = \"Remya: Toggle launcher\" })"
+    ));
+    assert!(text.contains(
+        "hl.bind(\"Super_R\", hl.dsp.exec_cmd(\"remya_launcher --toggle\"), { release = true })"
+    ));
     assert!(text.find("hl.unbind").unwrap() < text.find("hl.bind").unwrap());
     assert_eq!(parse(&INPUT, &text).unwrap(), sample());
     assert_eq!(parse(&INPUT, "").unwrap(), File::default());

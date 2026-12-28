@@ -110,16 +110,35 @@ impl<H: Hypr> Input<H> {
             ADD => {
                 let (shortcut, replace) = self.validate_shortcut(&value)?;
                 let previous = value["previous"].as_str().map(str::to_owned);
-                next.shortcuts
-                    .retain(|s| Some(&s.keys) != previous.as_ref());
-                let conflicts =
-                    self.lookup(&json!({"keys": shortcut.keys}).to_string())?["conflicts"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default();
+                let previous_release = value["previous_release"].as_bool();
+                let keys_ctx = self.keys();
+                next.shortcuts.retain(|s| {
+                    !(Some(&s.keys) == previous.as_ref()
+                        && previous_release.is_none_or(|r| r == s.release))
+                });
+                let conflicts = self.lookup(
+                    &json!({"keys": shortcut.keys, "release": shortcut.release}).to_string(),
+                )?["conflicts"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let previous_press = previous.as_deref().and_then(|p| {
+                    shortcuts::effective_press(
+                        p,
+                        previous_release.unwrap_or(false),
+                        keys_ctx.as_ref(),
+                    )
+                });
                 let foreign: Vec<_> = conflicts
                     .iter()
-                    .filter(|c| c["keys"].as_str() != previous.as_deref())
+                    .filter(|c| {
+                        let c_keys = c["keys"].as_str().unwrap_or_default();
+                        let c_release = c["release"] == true;
+                        let same_previous = previous_press.is_some()
+                            && shortcuts::effective_press(c_keys, c_release, keys_ctx.as_ref())
+                                == previous_press;
+                        !same_previous && Some(c_keys) != previous.as_deref()
+                    })
                     .collect();
                 if !foreign.is_empty() {
                     if !replace {
@@ -130,7 +149,16 @@ impl<H: Hypr> Input<H> {
                     }
                     for conflict in foreign {
                         let keys = conflict["keys"].as_str().unwrap_or_default().to_owned();
-                        next.shortcuts.retain(|s| s.keys != keys);
+                        let conflict_press = shortcuts::effective_press(
+                            &keys,
+                            conflict["release"] == true,
+                            keys_ctx.as_ref(),
+                        );
+                        next.shortcuts.retain(|s| {
+                            s.keys != keys
+                                && shortcuts::effective_press(&s.keys, s.release, keys_ctx.as_ref())
+                                    != conflict_press
+                        });
                         if conflict["custom"] != true && !next.disabled.contains(&keys) {
                             next.disabled.push(keys);
                         }
@@ -142,8 +170,10 @@ impl<H: Hypr> Input<H> {
                 let keys = value["keys"]
                     .as_str()
                     .ok_or_else(|| invalid("Expected {\"keys\":...}"))?;
+                let release = value["release"].as_bool();
                 let before = next.shortcuts.len();
-                next.shortcuts.retain(|s| s.keys != keys);
+                next.shortcuts
+                    .retain(|s| !(s.keys == keys && release.is_none_or(|r| r == s.release)));
                 if before == next.shortcuts.len() {
                     return Err(invalid("No custom shortcut uses that combination"));
                 }

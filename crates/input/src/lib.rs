@@ -489,6 +489,7 @@ impl<H: Hypr> Input<H> {
                 entry["action"] = json!(c.action);
                 entry["command"] = json!(c.command);
                 entry["description"] = json!(c.description);
+                entry["release"] = json!(c.release);
                 entry
             }).collect::<Vec<_>>()),
             "shortcuts": if self.group.shortcuts {

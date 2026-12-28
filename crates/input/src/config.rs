@@ -92,6 +92,8 @@ pub struct Shortcut {
     pub command: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub release: bool,
 }
 
 /// One `hl.workspace_rule`: the subset of `HL.WorkspaceRuleSpec` Settings edits.
@@ -180,13 +182,20 @@ pub fn action_code(shortcut: &Shortcut) -> Option<String> {
 
 pub fn bind_line(shortcut: &Shortcut) -> String {
     let action = action_code(shortcut).unwrap_or_default();
-    if shortcut.description.is_empty() {
+    let mut options = Vec::new();
+    if shortcut.release {
+        options.push("release = true".into());
+    }
+    if !shortcut.description.is_empty() {
+        options.push(format!("description = {}", quote(&shortcut.description)));
+    }
+    if options.is_empty() {
         format!("hl.bind({}, {action})", quote(&shortcut.keys))
     } else {
         format!(
-            "hl.bind({}, {action}, {{ description = {} }})",
+            "hl.bind({}, {action}, {{ {} }})",
             quote(&shortcut.keys),
-            quote(&shortcut.description)
+            options.join(", ")
         )
     }
 }
@@ -359,7 +368,15 @@ fn bind(line: &str) -> Option<Shortcut> {
         shortcut.action = (*name).into();
         &rest[code.len()..]
     };
-    if let Some(described) = rest.strip_prefix(", { description = ") {
+    if let Some(mut options) = rest.strip_prefix(", { ") {
+        if let Some(after) = options.strip_prefix("release = true") {
+            shortcut.release = true;
+            if after == " })" {
+                return Some(shortcut);
+            }
+            options = after.strip_prefix(", ")?;
+        }
+        let described = options.strip_prefix("description = ")?;
         let (description, rest) = string(described)?;
         (rest == " })").then_some(())?;
         shortcut.description = description;

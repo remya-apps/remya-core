@@ -168,7 +168,8 @@ Settings uses libxkbcommon, the library Hyprland uses to resolve bind keys, to:
 
 New shortcuts are stored with the canonical keysym name. Binding a plain key
 without Super, Ctrl or Alt is refused, except for function, media (`XF86`) and
-Print keys.
+Print keys, or a release-triggered standalone `Super_L`/`Super_R` key
+(`release = true`).
 
 When a new combination is already in use, the change requires `replace`.
 Replacing a built-in shortcut adds an `hl.unbind` line before the new bind;

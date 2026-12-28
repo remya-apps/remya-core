@@ -44,32 +44,55 @@ fn action_label(dispatcher: &str) -> String {
     .to_owned()
 }
 
+/// What a bind triggers on in live Hyprland state, including `release`.
+/// A release bind on `Super_L`/`Super_R` reports `SUPER` in Hyprland's modmask.
+pub(crate) fn effective_press(
+    text: &str,
+    release: bool,
+    keys: Option<&Keys>,
+) -> Option<(u32, keys::KeyId, bool)> {
+    let (mut mask, key) = keys::parse_combo(text)?;
+    if release
+        && mask == 0
+        && keys::parse_sym(&key).is_some_and(|sym| {
+            matches!(
+                xkbcommon::xkb::keysym_get_name(sym).as_str(),
+                "Super_L" | "Super_R"
+            )
+        })
+    {
+        mask |= 64;
+    }
+    Some((mask, keys::key_id(&key, keys), release))
+}
+
 impl<H: Hypr> Input<H> {
     pub(crate) fn keys(&self) -> Option<Keys> {
         Keys::new(&self.observed.layout).ok()
     }
 
-    /// Live shortcuts grouped by submap and combination, in configuration order.
+    /// Live shortcuts grouped by submap, combination and trigger mode, in configuration order.
     pub(crate) fn shortcuts(&self, keys: Option<&Keys>) -> Vec<Value> {
         let custom = self
             .saved
             .as_ref()
             .map(|s| s.shortcuts.clone())
             .unwrap_or_default();
-        let mut groups: Vec<(String, String, Value)> = Vec::new();
+        let mut groups: Vec<(String, String, bool, Value)> = Vec::new();
         for bind in &self.observed.binds {
             let mask = bind["modmask"].as_u64().unwrap_or(0) as u32;
             let Some(key) = bind_key(bind) else { continue };
             let combo = keys::combo(mask, &key);
             let submap = bind["submap"].as_str().unwrap_or_default().to_owned();
+            let release = bind["release"] == true;
             if submap == RECORD_SUBMAP {
                 continue;
             }
             let description = bind["description"].as_str().unwrap_or_default();
             let action = action_label(bind["dispatcher"].as_str().unwrap_or_default());
-            if let Some((_, _, entry)) = groups
+            if let Some((_, _, _, entry)) = groups
                 .iter_mut()
-                .find(|(s, c, _)| *s == submap && *c == combo)
+                .find(|(s, c, r, _)| *s == submap && *c == combo && *r == release)
             {
                 if entry["description"] == "" && !description.is_empty() {
                     entry["description"] = json!(description);
@@ -83,9 +106,11 @@ impl<H: Hypr> Input<H> {
                 }
                 continue;
             }
+            let bind_press = effective_press(&combo, release, keys);
             groups.push((
                 submap.clone(),
                 combo.clone(),
+                release,
                 json!({
                     "keys": combo,
                     "modifiers": keys::modifier_names(mask),
@@ -96,32 +121,46 @@ impl<H: Hypr> Input<H> {
                     "description": description,
                     "actions": [action],
                     "locked": bind["locked"] == true,
+                    "release": release,
                     "mouse": bind["mouse"] == true || key.starts_with("mouse"),
-                    "custom": custom.iter().any(|s| keys::press(&s.keys, keys) == keys::press(&combo, keys)),
+                    "custom": custom.iter().any(|s| effective_press(&s.keys, s.release, keys) == bind_press),
                 }),
             ));
         }
-        groups.into_iter().map(|(_, _, entry)| entry).collect()
+        groups.into_iter().map(|(_, _, _, entry)| entry).collect()
     }
 
     /// True when every saved shortcut is live and every turned-off combination is gone.
     pub(crate) fn binds_match(&self, saved: &Saved, binds: &[Value]) -> bool {
         let keys = self.keys();
-        let press = |text: &str| keys::press(text, keys.as_ref());
         let live: Vec<_> = binds
             .iter()
             .filter(|b| b["submap"] == "")
-            .filter_map(|b| press(&keys::combo(b["modmask"].as_u64()? as u32, &bind_key(b)?)))
+            .filter_map(|b| {
+                effective_press(
+                    &keys::combo(b["modmask"].as_u64()? as u32, &bind_key(b)?),
+                    b["release"] == true,
+                    keys.as_ref(),
+                )
+            })
             .collect();
-        let present = |text: &str| press(text).is_some_and(|p| live.contains(&p));
-        let custom = |text: &str| {
-            saved
-                .shortcuts
-                .iter()
-                .any(|s| press(&s.keys) == press(text))
+        let present = |s: &Shortcut| {
+            effective_press(&s.keys, s.release, keys.as_ref()).is_some_and(|p| live.contains(&p))
         };
-        saved.shortcuts.iter().all(|s| present(&s.keys))
-            && saved.disabled.iter().all(|k| custom(k) || !present(k))
+        let custom = |text: &str| {
+            let wanted = keys::press(text, keys.as_ref());
+            saved.shortcuts.iter().any(|s| {
+                effective_press(&s.keys, s.release, keys.as_ref()).map(|(m, id, _)| (m, id))
+                    == wanted
+            })
+        };
+        let live_has = |text: &str| {
+            let wanted = keys::press(text, keys.as_ref());
+            live.iter()
+                .any(|(m, id, _)| Some((*m, id.clone())) == wanted)
+        };
+        saved.shortcuts.iter().all(present)
+            && saved.disabled.iter().all(|k| custom(k) || !live_has(k))
     }
 
     pub(crate) fn validate_shortcut(&self, request: &Value) -> Result<(Shortcut, bool), String> {
@@ -135,15 +174,20 @@ impl<H: Hypr> Input<H> {
             #[serde(default)]
             description: String,
             #[serde(default)]
+            release: bool,
+            #[serde(default)]
             replace: bool,
             /// The combination of the shortcut being edited; read by `apply`.
             #[serde(default)]
             #[allow(dead_code)]
             previous: Option<String>,
+            #[serde(default)]
+            #[allow(dead_code)]
+            previous_release: Option<bool>,
         }
         let r: Request = serde_json::from_value(request.clone())
             .map_err(|_| invalid("Expected keys, action, command, description and replace"))?;
-        let keys = self.canonical(&r.keys)?;
+        let keys = self.canonical(&r.keys, r.release)?;
         if r.action == "command" {
             if r.command.trim().is_empty() || !config::plain(&r.command, 4096) {
                 return Err(invalid("Enter a command on one line"));
@@ -162,13 +206,14 @@ impl<H: Hypr> Input<H> {
                 action: r.action,
                 command: r.command.trim().to_owned(),
                 description: r.description.trim().to_owned(),
+                release: r.release,
             },
             r.replace,
         ))
     }
 
     /// Canonical spelling for a new shortcut: named keysyms rather than keycodes.
-    fn canonical(&self, text: &str) -> Result<String, String> {
+    fn canonical(&self, text: &str, release: bool) -> Result<String, String> {
         let (mask, key) =
             keys::parse_combo(text).ok_or_else(|| invalid("Unknown key combination"))?;
         let keys = self.keys();
@@ -187,6 +232,10 @@ impl<H: Hypr> Input<H> {
             None => return Err(invalid("Unknown key")),
         };
         if xkbcommon::xkb::keysym_from_name(&key, 0).is_modifier_key() {
+            if release && matches!(key.as_str(), "Super_L" | "Super_R") && (mask == 0 || mask == 64)
+            {
+                return Ok(key);
+            }
             return Err(invalid(
                 "Finish the combination with a key that is not a modifier",
             ));
@@ -200,26 +249,33 @@ impl<H: Hypr> Input<H> {
     /// Live shortcuts that a new combination would collide with.
     pub fn lookup(&mut self, request: &str) -> Result<Value, String> {
         let _ = self.refresh();
-        let keys_text = serde_json::from_str::<Value>(request)
+        let parsed = serde_json::from_str::<Value>(request)
             .ok()
-            .and_then(|v| v["keys"].as_str().map(str::to_owned))
+            .filter(|v| v["keys"].is_string())
             .ok_or_else(|| invalid("Expected {\"keys\":\"SUPER + code:24\"}"))?;
-        let canonical = self.canonical(&keys_text)?;
+        let keys_text = parsed["keys"].as_str().unwrap().to_owned();
+        let release = parsed["release"].as_bool().unwrap_or(false);
+        let canonical = self.canonical(&keys_text, release)?;
         let (mask, key) = keys::parse_combo(&canonical).unwrap();
         let keys = self.keys();
-        let wanted = keys::press(&canonical, keys.as_ref());
+        let wanted = effective_press(&canonical, release, keys.as_ref());
         let conflicts: Vec<Value> = self
             .shortcuts(keys.as_ref())
             .into_iter()
             .filter(|s| {
                 s["submap"] == ""
-                    && keys::press(s["keys"].as_str().unwrap_or_default(), keys.as_ref()) == wanted
+                    && effective_press(
+                        s["keys"].as_str().unwrap_or_default(),
+                        s["release"] == true,
+                        keys.as_ref(),
+                    ) == wanted
             })
             .collect();
         Ok(json!({
             "keys": canonical,
             "modifiers": keys::modifier_names(mask),
             "label": keys::label(&key, keys.as_ref()),
+            "release": release,
             "conflicts": conflicts,
         }))
     }

@@ -33,8 +33,11 @@ extension InputClient on SettingsClient {
       call('Set', [id, jsonEncode(value)]);
 
   /// The canonical spelling of [keys] and the live shortcuts already using it.
-  Future<Map<String, dynamic>> lookupShortcut(String keys) => call('Get', [
-    'keyboard-shortcuts.lookup:${jsonEncode({'keys': keys})}',
+  Future<Map<String, dynamic>> lookupShortcut(
+    String keys, {
+    bool release = false,
+  }) => call('Get', [
+    'keyboard-shortcuts.lookup:${jsonEncode({'keys': keys, if (release) 'release': true})}',
   ]);
 
   /// Adds or replaces the Settings rule for [workspace] (a number,

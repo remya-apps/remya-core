@@ -1525,16 +1525,16 @@ to be the effective target of a particular touchscreen.
 | `keyboard-shortcuts.workspace-cycles`, `keyboard-shortcuts.pass-mouse` | boolean |
 | `language.keyboard-layouts` | `[{"layout":"us","variant":""}, ...]`: one to four xkeyboard-config layouts, each with an optional variant of that layout; the first is the default. Written as `kb_layout` and `kb_variant` in one `hl.config` call |
 | `language.keyboard-options` | comma-separated xkeyboard-config options (`kb_options`), such as `"grp:win_space_toggle,caps:escape"`; `""` clears them |
-| `keyboard-shortcuts.add` | `{"keys":"SUPER + code:24","action":"command","command":"foot","description":"","replace":false,"previous":null}`; `action` is `command`, `close`, `float`, `fullscreen`, `maximize`, `pin`, `scratchpad`, `group` or `group-next` |
-| `keyboard-shortcuts.remove` | `{"keys":"SUPER + Return"}` (custom shortcuts only) |
+| `keyboard-shortcuts.add` | `{"keys":"SUPER + code:24","action":"command","command":"foot","description":"","release":false,"replace":false,"previous":null,"previous_release":null}`; `action` is `command`, `close`, `float`, `fullscreen`, `maximize`, `pin`, `scratchpad`, `group` or `group-next` |
+| `keyboard-shortcuts.remove` | `{"keys":"SUPER + Return"}` (custom shortcuts only; optional `"release":true`) |
 | `keyboard-shortcuts.disable` | `{"keys":"SUPER + J","disabled":true}`; `false` restores it |
 | `keyboard-shortcuts.record` | `true` enters the pass-through recording submap, `false` leaves it |
 
-`Get keyboard-shortcuts.lookup:{"keys":"SUPER + code:24"}` returns the canonical
-`keys`, `modifiers`, `label` and the live `conflicts`. `add` refuses a combination
+`Get keyboard-shortcuts.lookup:{"keys":"SUPER + code:24"}` (with optional `"release":true`) returns the canonical
+`keys`, `modifiers`, `label`, `release` and the live `conflicts`. `add` refuses a combination
 already in use with `Conflict:` unless `replace` is true; `previous` names the
 custom shortcut being edited. A plain key needs Super, Ctrl or Alt unless it is a
-function, media or Print key. Writes return the full `input` state and emit
+function, media or Print key, or a release-triggered standalone `Super_L`/`Super_R` key. Writes return the full `input` state and emit
 `Changed("input", state)`. During conflicts writes fail;
 `Resolve input system|settings` adopts the live values or reapplies the saved ones
 with readback. See [Input devices and shortcuts](input.md).

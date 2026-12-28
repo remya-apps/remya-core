@@ -2,13 +2,14 @@ use super::*;
 use std::sync::{Arc, Mutex};
 
 mod reconciliation;
+mod shortcuts;
 
 /// A compositor whose options and binds follow `eval` and a reload of `input.lua`.
 #[derive(Default)]
 struct World {
     options: BTreeMap<&'static str, Value>,
-    base_binds: Vec<(u32, String)>,
-    binds: Vec<(u32, String)>,
+    base_binds: Vec<(u32, String, bool)>,
+    binds: Vec<(u32, String, bool)>,
     submap: String,
     file: PathBuf,
     reloads: u32,
@@ -53,11 +54,17 @@ impl World {
         for keys in file.disabled {
             let (m, k) = keys::parse_combo(&keys).unwrap();
             self.binds
-                .retain(|(bm, bk)| !(*bm == m && bk.eq_ignore_ascii_case(&k)));
+                .retain(|(bm, bk, _)| !(*bm == m && bk.eq_ignore_ascii_case(&k)));
         }
         for s in file.shortcuts {
-            let (m, k) = keys::parse_combo(&s.keys).unwrap();
-            self.binds.push((m, k));
+            let (mut m, k) = keys::parse_combo(&s.keys).unwrap();
+            if s.release
+                && m == 0
+                && (k.eq_ignore_ascii_case("Super_L") || k.eq_ignore_ascii_case("Super_R"))
+            {
+                m |= 64;
+            }
+            self.binds.push((m, k, s.release));
         }
     }
 }
@@ -84,7 +91,7 @@ impl Hypr for Fake {
             ["-j", "binds"] => Value::from(
                 w.binds
                     .iter()
-                    .map(|(m, k)| json!({"modmask": m, "key": k, "keycode": 0, "submap": "", "description": "", "dispatcher": "HL.Dispatcher(exec_cmd)"}))
+                    .map(|(m, k, r)| json!({"modmask": m, "key": k, "keycode": 0, "submap": "", "description": "", "release": r, "dispatcher": "HL.Dispatcher(exec_cmd)"}))
                     .collect::<Vec<_>>(),
             )
             .to_string(),
@@ -144,7 +151,7 @@ fn setup() -> Setup {
         let mut w = world.0.lock().unwrap();
         w.file = hypr.join("remya-settings/input.lua");
         w.options.insert("input:sensitivity", json!(0.1));
-        w.base_binds = vec![(64, "Q".into()), (64, "J".into())];
+        w.base_binds = vec![(64, "Q".into(), false), (64, "J".into(), false)];
         w.binds = w.base_binds.clone();
     }
     let input = Input::new(
@@ -317,71 +324,6 @@ fn invalid_and_rejected_values_change_nothing() {
         s.input.saved.as_ref().unwrap().options["mouse.pointer-speed"],
         json!(0.1)
     );
-}
-
-#[test]
-fn shortcuts_are_added_replaced_turned_off_and_removed_with_readback() {
-    let mut s = setup();
-    let add = |keys: &str, replace: bool| {
-        json!({"keys": keys, "action": "command", "command": "foot", "description": "Terminal", "replace": replace}).to_string()
-    };
-    let error = s
-        .input
-        .set(ADD, &add("SUPER + code:24", false))
-        .unwrap_err();
-    assert!(error.starts_with("Conflict:"), "{error}");
-    let state = s.input.set(ADD, &add("SUPER + code:24", true)).unwrap();
-    assert_eq!(state["custom"][0]["keys"], "SUPER + q");
-    assert_eq!(state["disabled"][0]["keys"], "SUPER + Q");
-    assert!(
-        state["shortcuts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["custom"] == true)
-    );
-    assert!(
-        s.input
-            .set(ADD, &add("q", false))
-            .unwrap_err()
-            .starts_with("InvalidArgument:")
-    );
-
-    let state = s
-        .input
-        .set(
-            DISABLE,
-            &json!({"keys": "SUPER + J", "disabled": true}).to_string(),
-        )
-        .unwrap();
-    assert!(
-        !state["shortcuts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["keys"] == "SUPER + J")
-    );
-    let state = s
-        .input
-        .set(
-            DISABLE,
-            &json!({"keys": "SUPER + J", "disabled": false}).to_string(),
-        )
-        .unwrap();
-    assert!(
-        state["shortcuts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["keys"] == "SUPER + J")
-    );
-
-    let state = s
-        .input
-        .set(REMOVE, &json!({"keys": "SUPER + q"}).to_string())
-        .unwrap();
-    assert_eq!(state["custom"], json!([]));
-    assert!(s.world.0.lock().unwrap().reloads >= 4);
 }
 
 #[test]
