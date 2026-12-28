@@ -528,16 +528,18 @@ impl Storage {
         let run = cleanup::run_policy(&self.roots, &prefs, self.trash.as_ref());
         let mut next = prefs.clone();
         next.last_run = Some(run);
-        let saved = Prefs::load(&self.config).and_then(|current| {
-            if current != prefs {
-                return Err(
-                    "Conflict:Cleanup policy changed during the run; its file was preserved".into(),
-                );
-            }
-            next.save(&self.config)
-        });
         {
             let mut i = self.inner.lock().unwrap();
+            // Serialize the first snapshot in manage() with the completed cleanup.
+            let saved = Prefs::load(&self.config).and_then(|current| {
+                if current != prefs {
+                    return Err(
+                        "Conflict:Cleanup policy changed during the run; its file was preserved"
+                            .into(),
+                    );
+                }
+                next.save(&self.config)
+            });
             i.prefs = next;
             if let Err(e) = saved {
                 i.config_error = Some(e.clone());
